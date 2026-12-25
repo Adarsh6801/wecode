@@ -14,6 +14,7 @@ const tutor = (text: string): Turn => ({
 function setup() {
   let mic!: UtteranceHandlers;
   let captionHandlers!: CaptionHandlers;
+  let saved = 0;
   let finishPlaying: () => void = () => undefined;
   const captions = {
     start: vi.fn(),
@@ -38,11 +39,27 @@ function setup() {
     stop: vi.fn(() => finishPlaying()),
   };
   const api = {
-    createSession: vi.fn(async () => ({ sessionId: "s1", tutor: tutor("hi") })),
-    addTurn: vi.fn(async (_id: string, text: string) => ({
-      learner: { ...tutor(text), role: "learner" as const },
-      tutor: tutor("reply"),
+    createSession: vi.fn(async () => ({
+      sessionId: "s1",
+      tutor: { ...tutor("hi"), index: 0 },
     })),
+    addTurn: vi.fn(
+      async (_id: string, turn: { text: string; code?: string }) => {
+        const index = (saved += 2);
+        return {
+          learner: {
+            ...tutor(turn.text),
+            role: "learner" as const,
+            code: turn.code,
+            index: index - 1,
+          },
+          tutor: { ...tutor("reply"), index },
+        };
+      },
+    ),
+    english: vi.fn(async () => ({ english: "in English" })),
+    verdict: vi.fn(async () => ({ verdict: "partly" as const })),
+    readPhoto: vi.fn(async () => ({ code: "x = 1" })),
   };
   const session = new VoiceSession(
     {
@@ -109,11 +126,10 @@ describe("VoiceSession", () => {
     expect(t.session.getState().phase).toBe("thinking");
     t.heard.onFinal("array-la oru loop", "ml-IN");
     await t.phase("speaking");
-    expect(t.api.addTurn).toHaveBeenCalledWith(
-      "s1",
-      "array-la oru loop",
-      "ml-IN",
-    );
+    expect(t.api.addTurn).toHaveBeenCalledWith("s1", {
+      text: "array-la oru loop",
+      language: "ml-IN",
+    });
     expect(t.session.getState().turns.map(({ text }) => text)).toEqual([
       "hi",
       "array-la oru loop",
@@ -161,7 +177,7 @@ describe("VoiceSession", () => {
     });
     void t.session.type(" hello ");
     await t.phase("speaking");
-    expect(t.api.addTurn).toHaveBeenCalledWith("s1", "hello", undefined);
+    expect(t.api.addTurn).toHaveBeenCalledWith("s1", { text: "hello" });
   });
 
   it("only captures while the button is held in hold mode", async () => {
@@ -199,5 +215,54 @@ describe("VoiceSession", () => {
     await answered;
     expect(t.player.play).toHaveBeenCalledTimes(1);
     expect(t.captions.close).toHaveBeenCalled();
+  });
+
+  it("adds the verdict and English after the reply", async () => {
+    await t.begin();
+    void t.session.type("hello");
+    await vi.waitFor(() => {
+      const [greeting, learner, reply] = t.session.getState().turns;
+      expect(greeting.english).toBe("in English");
+      expect(learner).toMatchObject({
+        verdict: "partly",
+        english: "in English",
+      });
+      expect(reply.english).toBe("in English");
+    });
+  });
+
+  it("carries on when the verdict and English fail", async () => {
+    t.api.english.mockRejectedValue(new Error("down"));
+    t.api.verdict.mockRejectedValue(new Error("down"));
+    await t.begin();
+    void t.session.type("hello");
+    await t.phase("speaking");
+    expect(t.session.getState().notice).toBeUndefined();
+  });
+
+  it("only translates while English is shown", async () => {
+    await t.begin();
+    t.session.setShowEnglish(false);
+    t.api.english.mockClear();
+    void t.session.type("hello");
+    await t.phase("speaking");
+    expect(t.api.english).not.toHaveBeenCalled();
+    t.session.setShowEnglish(true);
+    expect(t.api.english).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops listening while the code sheet is open, then sends the code", async () => {
+    await t.begin();
+    t.microphone.resume.mockClear();
+    t.session.openCode();
+    t.session.setMuted(false);
+    expect(t.microphone.resume).not.toHaveBeenCalled();
+    t.session.closeCode();
+    expect(t.microphone.resume).toHaveBeenCalled();
+    t.session.openCode();
+    void t.session.sendCode("x = 1");
+    await t.phase("speaking");
+    expect(t.session.getState()).toMatchObject({ codeOpen: false });
+    expect(t.session.getState().turns[1].code).toBe("x = 1");
   });
 });

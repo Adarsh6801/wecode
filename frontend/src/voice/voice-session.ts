@@ -27,6 +27,10 @@ export interface VoiceState {
   muted: boolean;
   /** False when the learner has no microphone and types instead. */
   hasMic: boolean;
+  /** The code sheet is open, so listening waits. */
+  codeOpen: boolean;
+  /** Whether turns show their English subtitle. */
+  showEnglish: boolean;
   turns: Turn[];
   /** What the learner is saying right now. */
   caption: string;
@@ -62,6 +66,8 @@ export class VoiceSession {
       mode: "conversation",
       muted: false,
       hasMic: true,
+      codeOpen: false,
+      showEnglish: true,
       turns: [],
       caption: "",
       heardLanguage: language,
@@ -119,14 +125,44 @@ export class VoiceSession {
       turns: [greeting],
       notice: hasMic ? undefined : "mic_blocked",
     });
+    void this.addEnglish();
     await this.speak(greeting);
+  }
+
+  openCode(): void {
+    if (this.state.phase !== "ready") return;
+    this.update({ codeOpen: true, notice: undefined });
+    void this.pauseMic();
+  }
+
+  closeCode(): void {
+    this.update({ codeOpen: false });
+    if (this.state.phase === "ready") this.ready();
+  }
+
+  readPhoto(photo: Blob): Promise<string> {
+    return this.deps.api
+      .readPhoto(this.sessionId, photo)
+      .then(({ code }) => code);
+  }
+
+  /** Asks the tutor to check code. */
+  async sendCode(code: string): Promise<void> {
+    if (this.state.phase !== "ready" || !code.trim()) return;
+    this.update({ codeOpen: false });
+    await this.answer({ text: "Please check my code.", code });
+  }
+
+  setShowEnglish(showEnglish: boolean): void {
+    this.update({ showEnglish });
+    void this.addEnglish();
   }
 
   /** Sends a typed answer, for when talking isn't possible. */
   async type(text: string): Promise<void> {
     if (this.state.phase !== "ready" || !text.trim()) return;
     await this.pauseMic();
-    await this.answer(text.trim());
+    await this.answer({ text: text.trim() });
   }
 
   setMode(mode: ListenMode): void {
@@ -186,11 +222,16 @@ export class VoiceSession {
   private heard(text: string, language?: string): void {
     // The backend may end a very long utterance before the microphone does.
     void this.pauseMic();
-    if (text) void this.answer(text, language);
+    if (text) void this.answer({ text, language });
     else this.ready("not_heard");
   }
 
-  private async answer(text: string, language?: string): Promise<void> {
+  private async answer(said: {
+    text: string;
+    language?: string;
+    code?: string;
+  }): Promise<void> {
+    const { text, language, code } = said;
     const spokenIn = (language ?? this.state.heardLanguage) as LanguageCode;
     this.update({
       phase: "thinking",
@@ -199,22 +240,66 @@ export class VoiceSession {
       heardLanguage: spokenIn,
       turns: [
         ...this.state.turns,
-        { role: "learner", text, language: spokenIn, audio: [] },
+        { role: "learner", text, code, language: spokenIn, audio: [] },
       ],
     });
     try {
-      const { tutor } = await this.deps.api.addTurn(
+      const { learner, tutor } = await this.deps.api.addTurn(
         this.sessionId,
-        text,
-        language,
+        said,
       );
-      this.update({ turns: [...this.state.turns, tutor] });
+      // The saved turn replaces the one shown while waiting.
+      this.update({
+        turns: [...this.state.turns.slice(0, -1), learner, tutor],
+        heardLanguage: learner.language,
+      });
+      void this.addVerdict(learner);
+      void this.addEnglish();
       await this.speak(tutor);
     } catch (error) {
       const outOfCredits =
         error instanceof ApiError && error.code === "out_of_credits";
       this.ready(outOfCredits ? "out_of_credits" : "tutor_failed");
     }
+  }
+
+  /**
+   * Fills in subtitles that are missing. Extras like this never interrupt the
+   * session: if one fails, the turn simply goes without it.
+   */
+  private async addEnglish(): Promise<void> {
+    if (!this.state.showEnglish) return;
+    const missing = this.state.turns.filter(
+      (turn) => !turn.english && !turn.code && turn.language !== "en-IN",
+    );
+    await Promise.all(
+      missing.map(async ({ index }) => {
+        if (index === undefined) return;
+        const result = await this.deps.api
+          .english(this.sessionId, index)
+          .catch(() => undefined);
+        if (result) this.annotate(index, result);
+      }),
+    );
+  }
+
+  private async addVerdict({ index }: Turn): Promise<void> {
+    if (index === undefined) return;
+    const result = await this.deps.api
+      .verdict(this.sessionId, index)
+      .catch(() => undefined);
+    if (result?.verdict) this.annotate(index, { verdict: result.verdict });
+  }
+
+  private annotate(
+    index: number,
+    fields: Pick<Turn, "english" | "verdict">,
+  ): void {
+    this.update({
+      turns: this.state.turns.map((turn) =>
+        turn.index === index ? { ...turn, ...fields } : turn,
+      ),
+    });
   }
 
   private async speak(turn: Turn): Promise<void> {
@@ -234,7 +319,7 @@ export class VoiceSession {
     if (this.ended) return;
     this.update({ phase: "ready", caption: "", notice });
     if (!this.state.hasMic) return;
-    if (this.state.muted) void this.pauseMic();
+    if (this.state.muted || this.state.codeOpen) void this.pauseMic();
     else {
       this.deps.microphone.resume().catch(() => {
         this.update({ hasMic: false, notice: "mic_blocked" });
