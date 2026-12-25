@@ -13,7 +13,7 @@ export function LanguageScreen({
 
   return (
     <>
-      <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-6 pt-10 pb-4">
+      <div className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-6 pt-6 pb-2">
         <div className="flex items-center gap-2.5">
           <span className="grid size-9 place-items-center rounded-[10px] bg-amber text-ink">
             <MicIcon className="size-5" />
@@ -30,7 +30,7 @@ export function LanguageScreen({
         <div
           role="group"
           aria-label="Language"
-          className="grid grid-cols-2 gap-2.5"
+          className="grid grid-cols-2 gap-2"
         >
           {LANGUAGES.map(({ code, native, name }) => (
             <button
@@ -38,7 +38,7 @@ export function LanguageScreen({
               type="button"
               aria-pressed={code === selected}
               onClick={() => setSelected(code)}
-              className="rounded-2xl border border-line bg-panel px-4 py-3 text-left aria-pressed:border-amber aria-pressed:ring-1 aria-pressed:ring-amber"
+              className="rounded-2xl border border-line bg-panel px-4 py-2 text-left aria-pressed:border-amber aria-pressed:ring-1 aria-pressed:ring-amber"
             >
               <span lang={code} className="block text-[17px] font-semibold">
                 {native}
