@@ -1,10 +1,10 @@
 import type { LanguageCode } from '../languages/languages.js';
 import { callSarvam, type SarvamOptions } from './http.js';
 
-/** Mayura answers in half the time, but takes shorter text. */
-const MAYURA_MAX_LENGTH = 1000;
-
-/** Translation with Mayura, or Sarvam Translate for longer text. */
+/**
+ * Translation with Sarvam Translate. Mayura was tried too, but mistranslated
+ * mixed-language sentences about code, and was no faster.
+ */
 export class Translator {
   constructor(private readonly options: SarvamOptions) {}
 
@@ -19,10 +19,7 @@ export class Translator {
           input: text,
           source_language_code: from,
           target_language_code: 'en-IN',
-          model:
-            text.length <= MAYURA_MAX_LENGTH
-              ? 'mayura:v1'
-              : 'sarvam-translate:v1',
+          model: 'sarvam-translate:v1',
         }),
         timeoutMs: 10_000,
       },

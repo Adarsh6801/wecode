@@ -82,7 +82,10 @@ if (partials === 0) {
 
 start = performance.now();
 const reply = await new SarvamChat(options).reply(
-  buildMessages([{ role: 'learner', text: heard.text || SENTENCE }], 'ta-IN'),
+  buildMessages(
+    [{ role: 'learner', text: heard.text || SENTENCE, language: 'ta-IN' }],
+    'ta-IN',
+  ),
   'check-sarvam',
 );
 console.log(`Sarvam 105B: "${reply}" (${since(start)})`);
@@ -90,13 +93,13 @@ console.log(`Sarvam 105B: "${reply}" (${since(start)})`);
 start = performance.now();
 const verdict = await new Prism(options).judge(
   'Find two numbers in a list that add up to the target. What is your idea?',
-  SENTENCE,
+  { text: SENTENCE },
 );
 console.log(`Sarvam Prism: ${verdict ?? 'unsure'} (${since(start)})`);
 
 start = performance.now();
 const english = await new Translator(options).toEnglish(SENTENCE, 'ta-IN');
-console.log(`Mayura: "${english}" (${since(start)})`);
+console.log(`Sarvam Translate: "${english}" (${since(start)})`);
 
 start = performance.now();
 const code = await new Vision(options).readCode(

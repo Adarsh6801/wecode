@@ -34,7 +34,7 @@ const turnSchema = new Schema<Turn>(
     text: { type: String, required: true },
     language: { type: String, enum: LANGUAGE_CODES, required: true },
     code: String,
-    verdict: { type: String, enum: Object.keys(VERDICTS) },
+    verdict: { type: String, enum: VERDICTS },
     english: String,
     timings: { type: new Schema({ llm: Number }, { _id: false }) },
     at: { type: Date, required: true },

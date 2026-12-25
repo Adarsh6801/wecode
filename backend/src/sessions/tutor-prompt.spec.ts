@@ -20,17 +20,32 @@ describe('isStuck', () => {
 });
 
 describe('buildMessages', () => {
+  it('uses English for turns from before a language switch', () => {
+    const turns = [
+      { role: 'learner', text: 'தமிழ்', language: 'ta-IN', english: 'Tamil' },
+      { role: 'tutor', text: 'சரி', language: 'ta-IN' },
+      { role: 'learner', text: 'മലയാളം', language: 'ml-IN', english: 'no' },
+    ] as const;
+    const contents = buildMessages([...turns], 'ml-IN').map((m) => m.content);
+    expect(contents.slice(1)).toEqual(['Tamil', 'சரி', 'മലയാളം']);
+  });
+
   it('starts with the learner and includes their code', () => {
     const messages = buildMessages(
       [
-        { role: 'tutor', text: 'Hello' },
-        { role: 'learner', text: 'Check this', code: 'x = 1' },
+        { role: 'tutor', text: 'Hello', language: 'ta-IN' },
+        {
+          role: 'learner',
+          text: 'Check this',
+          language: 'ta-IN',
+          code: 'x = 1',
+        },
       ],
       'ta-IN',
     );
     expect(messages.map(({ role }) => role)).toEqual(['system', 'user']);
     expect(messages[0].content).toContain('Tamil');
     expect(messages[0].content).toContain('line by line');
-    expect(messages[1].content).toContain('x = 1');
+    expect(messages[1].content).toContain('1: x = 1');
   });
 });

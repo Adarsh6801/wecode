@@ -14,7 +14,7 @@ import { Vision } from '../sarvam/vision.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { splitSentences } from '../speech/split-sentences.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
-import { buildMessages, learnerContent } from './tutor-prompt.js';
+import { buildMessages, HISTORY_TURNS } from './tutor-prompt.js';
 
 export interface TurnView {
   /** The turn's place in the session, for its English and verdict. */
@@ -80,9 +80,10 @@ export class SessionsService {
       at: new Date(),
     };
 
+    const history = await this.withEnglish(session, language);
     const startedAt = performance.now();
     const reply = await this.chat.reply(
-      buildMessages([...session.turns, learner], language),
+      buildMessages([...history, learner], language),
       id,
     );
     const timings = { llm: Math.round(performance.now() - startedAt) };
@@ -139,7 +140,7 @@ export class SessionsService {
     if (turn?.role !== 'learner') throw new NotFoundException();
     if (turn.verdict) return turn.verdict;
     const question = session.turns[index - 1]?.text ?? '';
-    const verdict = await this.prism.judge(question, learnerContent(turn));
+    const verdict = await this.prism.judge(question, turn);
     if (verdict) await this.annotate(id, index, { verdict });
     return verdict;
   }
@@ -148,6 +149,24 @@ export class SessionsService {
   async readPhoto(id: string, photo: Buffer, type: 'image/jpeg' | 'image/png') {
     await this.find(id);
     return this.vision.readCode(photo, type);
+  }
+
+  /**
+   * Makes sure recent turns in other languages have their English, which the
+   * tutor needs after a language switch. Subtitles have usually added it.
+   */
+  private withEnglish(session: Session, language: LanguageCode) {
+    const firstRecent = session.turns.length - HISTORY_TURNS;
+    return Promise.all(
+      session.turns.map(async (turn, index) => {
+        const needed = index >= firstRecent && turn.language !== language;
+        if (!needed || turn.english || turn.language === 'en-IN') return turn;
+        const english = await this.english(session._id, index).catch(
+          () => undefined,
+        );
+        return { ...turn, english };
+      }),
+    );
   }
 
   private async annotate(

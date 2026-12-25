@@ -195,6 +195,23 @@ describe('voice sessions (e2e)', () => {
     ).toHaveLength(1);
   });
 
+  it('gives the tutor earlier turns in English after a switch', async () => {
+    const { sessionId } = await createSession('ta-IN');
+    const say = (text: string, language: string) =>
+      api()
+        .post(`/api/sessions/${sessionId}/turns`)
+        .send({ text, language })
+        .expect(200);
+    await say('முதல்', 'ta-IN');
+    await say('രണ്ട്', 'ml-IN');
+    const chat = fake.requests.findLast(
+      ({ path }) => path === '/v2/chat/completions',
+    )!;
+    expect(chat.body).toContain(ENGLISH);
+    expect(chat.body).toContain('രണ്ട്');
+    expect(chat.body).not.toContain('முதல்');
+  });
+
   it('reads code from a photo and sends it to the tutor', async () => {
     const { sessionId } = await createSession();
     const photo = await readFile('test/fixtures/handwritten-code.jpg');
