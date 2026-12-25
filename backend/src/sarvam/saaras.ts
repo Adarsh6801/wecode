@@ -1,6 +1,7 @@
 import { WebSocket } from 'ws';
 import { BYTES_PER_SECOND, pcmToWav, SAMPLE_RATE } from '../speech/wav.js';
 import { callSarvam, type SarvamOptions } from './http.js';
+import { KEYTERMS } from './keyterms.js';
 
 export interface Transcript {
   text: string;
@@ -10,6 +11,9 @@ export interface Transcript {
 
 /** The REST endpoint used as the fallback takes clips of up to 30 seconds. */
 export const MAX_UTTERANCE_BYTES = 30 * BYTES_PER_SECOND;
+
+/** Saaras drops any message with over 500 ms of audio, and suggests 100 ms. */
+const CHUNK_BYTES = BYTES_PER_SECOND / 10;
 
 /** Saaras closes a silent connection after 60 seconds. */
 const PING_INTERVAL_MS = 20_000;
@@ -29,6 +33,7 @@ export class Saaras {
     form.set('model', 'saaras:v4');
     form.set('mode', 'codemix');
     form.set('language_code', 'unknown');
+    form.set('keyterms', JSON.stringify(KEYTERMS));
     const result = await callSarvam<{
       transcript: string;
       language_code: string | null;
@@ -53,6 +58,7 @@ export class Saaras {
       endpointing: 'manual',
       encoding: 'linear16',
       sample_rate: String(SAMPLE_RATE),
+      keyterms: JSON.stringify(KEYTERMS),
     }).toString();
     return new SaarasListener(
       () =>
@@ -117,7 +123,10 @@ export class SaarasListener {
     if (utterance.bytes + pcm.length > MAX_UTTERANCE_BYTES) return false;
     utterance.chunks.push(pcm);
     utterance.bytes += pcm.length;
-    this.send({ event: 'audio_input', audio: pcm.toString('base64') });
+    for (let start = 0; start < pcm.length; start += CHUNK_BYTES) {
+      const chunk = pcm.subarray(start, start + CHUNK_BYTES);
+      this.send({ event: 'audio_input', audio: chunk.toString('base64') });
+    }
     return true;
   }
 

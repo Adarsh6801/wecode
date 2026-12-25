@@ -15,6 +15,9 @@ export const REPLY =
 export const ENGLISH = 'Right, that works, but it is slow for a big list.';
 export const CODE = 'def two_sum(nums, target):\n    seen = {}';
 
+/** Like the real service, audio messages over 500 ms are dropped. */
+const MAX_CHUNK_BYTES = 16_000;
+
 export interface FakeSarvam {
   url: string;
   /** What the backend sent, for assertions. */
@@ -132,7 +135,12 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
           chunks = 0;
           utterance += 1;
         } else if (message.event === 'audio_input') {
-          fake.audioBytes += Buffer.from(message.audio ?? '', 'base64').length;
+          const audio = Buffer.from(message.audio ?? '', 'base64');
+          if (audio.length > MAX_CHUNK_BYTES) {
+            send({ event: 'error', code: 'chunk_too_large', is_fatal: false });
+            return;
+          }
+          fake.audioBytes += audio.length;
           chunks += 1;
           if (fake.fail.realtime === 'drop' && chunks === 3) client.terminate();
           else if (chunks % 3 === 0) {

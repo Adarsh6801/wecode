@@ -41,6 +41,15 @@ describe('SaarasListener', () => {
     listener.close();
   });
 
+  it('splits a long burst, so the first words are not dropped', async () => {
+    const listener = listen();
+    listener.start();
+    listener.push(Buffer.alloc(40_000));
+    await listener.stop();
+    expect(fake.audioBytes).toBe(40_000);
+    listener.close();
+  });
+
   it('asks for automatic language detection and manual turns', async () => {
     const listener = listen();
     await say(listener);
