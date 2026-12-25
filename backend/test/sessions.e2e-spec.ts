@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
@@ -8,6 +9,8 @@ import request from 'supertest';
 import { WebSocket } from 'ws';
 import type { ListenMessage } from '../src/sessions/listen.gateway.js';
 import {
+  CODE,
+  ENGLISH,
   HEARD,
   REPLY,
   startFakeSarvam,
@@ -39,6 +42,7 @@ describe('voice sessions (e2e)', () => {
 
   beforeEach(() => {
     fake.fail = {};
+    fake.verdict = { choice: 'partly', confidence: 0.7 };
     fake.requests = [];
   });
 
@@ -141,6 +145,73 @@ describe('voice sessions (e2e)', () => {
     fake.fail = {};
     const { body } = await send().expect(200);
     expect(body.tutor.audio[0]).toContain('/turns/2/');
+  });
+
+  it('judges answers and helps more once the learner is stuck', async () => {
+    const { sessionId } = await createSession();
+    const say = (text: string) =>
+      api().post(`/api/sessions/${sessionId}/turns`).send({ text }).expect(200);
+    const systemPrompt = () => {
+      const chat = fake.requests.findLast(
+        ({ path }) => path === '/v2/chat/completions',
+      )!;
+      return (JSON.parse(chat.body) as { messages: { content: string }[] })
+        .messages[0].content;
+    };
+    for (const text of ['first try', 'second try']) {
+      const { body } = await say(text);
+      expect(systemPrompt()).not.toContain('missed twice');
+      await api()
+        .get(`/api/sessions/${sessionId}/turns/${body.learner.index}/verdict`)
+        .expect(200, { verdict: 'partly' });
+    }
+    await say('third try');
+    expect(systemPrompt()).toContain('missed twice');
+  });
+
+  it('gives no verdict when Prism is unsure', async () => {
+    fake.verdict = { choice: 'off_track', confidence: 0.4 };
+    const { sessionId } = await createSession();
+    await api()
+      .post(`/api/sessions/${sessionId}/turns`)
+      .send({ text: 'hmm' })
+      .expect(200);
+    await api()
+      .get(`/api/sessions/${sessionId}/turns/1/verdict`)
+      .expect(200, { verdict: null });
+    await api().get(`/api/sessions/${sessionId}/turns/0/verdict`).expect(404);
+  });
+
+  it('translates a turn once and keeps it', async () => {
+    const { sessionId } = await createSession();
+    const english = () =>
+      api()
+        .get(`/api/sessions/${sessionId}/turns/0/english`)
+        .expect(200, { english: ENGLISH });
+    await english();
+    await english();
+    expect(
+      fake.requests.filter(({ path }) => path === '/translate'),
+    ).toHaveLength(1);
+  });
+
+  it('reads code from a photo and sends it to the tutor', async () => {
+    const { sessionId } = await createSession();
+    const photo = await readFile('test/fixtures/handwritten-code.jpg');
+    const upload = (file: Buffer) =>
+      api()
+        .post(`/api/sessions/${sessionId}/photo`)
+        .attach('photo', file, 'code.jpg');
+    await upload(photo).expect(200, { code: CODE });
+    await upload(Buffer.from('not a photo')).expect(400);
+    await upload(Buffer.alloc(6 * 1024 * 1024)).expect(413);
+
+    const { body } = await api()
+      .post(`/api/sessions/${sessionId}/turns`)
+      .send({ text: 'Check my code', code: CODE })
+      .expect(200);
+    expect(body.learner.code).toBe(CODE);
+    expect(fake.requests.at(-1)!.body).toContain('def two_sum');
   });
 
   it('refuses bad input', async () => {

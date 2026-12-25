@@ -12,6 +12,9 @@ export const HEARD = 'array-la oru loop podanum, every pair-ஐயும் chec
 export const REPLY =
   'சரி, அது work ஆகும். ஆனா list பெருசா இருந்தா slow. வேற எப்படி பண்ணலாம்?';
 
+export const ENGLISH = 'Right, that works, but it is slow for a big list.';
+export const CODE = 'def two_sum(nums, target):\n    seen = {}';
+
 export interface FakeSarvam {
   url: string;
   /** What the backend sent, for assertions. */
@@ -23,6 +26,8 @@ export interface FakeSarvam {
     chat?: number;
     speech?: number;
   };
+  /** What Prism answers. */
+  verdict: { choice: string; confidence: number };
   close(): Promise<void>;
 }
 
@@ -32,6 +37,7 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
     requests: [],
     audioBytes: 0,
     fail: {},
+    verdict: { choice: 'partly', confidence: 0.7 },
     close: () =>
       new Promise((resolve) => {
         for (const client of sockets.clients) client.terminate();
@@ -82,6 +88,21 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
             request_id: 'fake',
             audios: [tone().toString('base64')],
           });
+      } else if (path === '/v2/systemone') {
+        send(200, {
+          answers: { verdict: { type: 'choice', ...fake.verdict } },
+        });
+      } else if (path === '/translate') {
+        send(200, { translated_text: ENGLISH, source_language_code: 'ta-IN' });
+      } else if (path === '/doc-ai/v1/job/parse') {
+        send(201, { job_id: 'fake', status: 'pending' });
+      } else if (path === '/doc-ai/v1/job/fake/status') {
+        send(200, { job_id: 'fake', status: 'completed' });
+      } else if (path === '/doc-ai/v1/job/fake/results') {
+        const text = `\`\`\`python\n${CODE}\n\`\`\``;
+        send(200, {
+          documents: [{ pages: [{ blocks: [{ text, reading_order: 1 }] }] }],
+        });
       } else send(404, { error: { message: 'not found' } });
     });
   });

@@ -4,7 +4,10 @@ import type { Env } from '../config/env.js';
 import { Bulbul } from './bulbul.js';
 import { SarvamChat } from './chat.js';
 import type { SarvamOptions } from './http.js';
+import { Prism } from './prism.js';
 import { Saaras } from './saaras.js';
+import { Translator } from './translate.js';
+import { Vision } from './vision.js';
 
 function provide<T>(
   client: new (options: SarvamOptions) => T,
@@ -20,8 +23,10 @@ function provide<T>(
   };
 }
 
+const CLIENTS = [Saaras, Bulbul, SarvamChat, Prism, Translator, Vision];
+
 @Module({
-  providers: [provide(Saaras), provide(Bulbul), provide(SarvamChat)],
-  exports: [Saaras, Bulbul, SarvamChat],
+  providers: CLIENTS.map((client) => provide<unknown>(client)),
+  exports: CLIENTS,
 })
 export class SarvamModule {}

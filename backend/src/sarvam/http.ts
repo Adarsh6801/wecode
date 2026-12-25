@@ -23,11 +23,18 @@ export class SarvamError extends Error {
 
 const RETRY_DELAY_MS = 400;
 
+interface SarvamRequest {
+  /** Sent with POST. Without one, the request is a GET. */
+  body?: BodyInit;
+  headers?: Record<string, string>;
+  timeoutMs: number;
+}
+
 /** Calls a Sarvam REST endpoint, retrying once when the failure may pass. */
 export async function callSarvam<T>(
   options: SarvamOptions,
   path: string,
-  init: { body: BodyInit; headers?: Record<string, string>; timeoutMs: number },
+  init: SarvamRequest,
 ): Promise<T> {
   try {
     return await attempt<T>(options, path, init);
@@ -41,12 +48,12 @@ export async function callSarvam<T>(
 async function attempt<T>(
   { apiKey, baseUrl }: SarvamOptions,
   path: string,
-  init: { body: BodyInit; headers?: Record<string, string>; timeoutMs: number },
+  init: SarvamRequest,
 ): Promise<T> {
   let response: Response;
   try {
     response = await fetch(new URL(path, baseUrl), {
-      method: 'POST',
+      method: init.body ? 'POST' : 'GET',
       headers: { ...init.headers, 'api-subscription-key': apiKey },
       body: init.body,
       signal: AbortSignal.timeout(init.timeoutMs),

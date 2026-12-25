@@ -1,10 +1,17 @@
 import { Schema, type HydratedDocument } from 'mongoose';
+import { VERDICTS, type Verdict } from '../sarvam/prism.js';
 import { LANGUAGE_CODES, type LanguageCode } from '../languages/languages.js';
 
 export interface Turn {
   role: 'learner' | 'tutor';
   text: string;
   language: LanguageCode;
+  /** Code the learner sent with the turn. */
+  code?: string;
+  /** How Prism judged a learner's turn. Added after the tutor has replied. */
+  verdict?: Verdict;
+  /** English subtitle, added the first time it is asked for. */
+  english?: string;
   /** Milliseconds, on tutor turns, to measure against the latency targets. */
   timings?: { llm: number };
   at: Date;
@@ -26,6 +33,9 @@ const turnSchema = new Schema<Turn>(
     role: { type: String, enum: ['learner', 'tutor'], required: true },
     text: { type: String, required: true },
     language: { type: String, enum: LANGUAGE_CODES, required: true },
+    code: String,
+    verdict: { type: String, enum: Object.keys(VERDICTS) },
+    english: String,
     timings: { type: new Schema({ llm: Number }, { _id: false }) },
     at: { type: Date, required: true },
   },

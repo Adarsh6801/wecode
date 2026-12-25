@@ -1,13 +1,17 @@
 /**
- * Checks the key and all three Sarvam calls against the real API: speaks a
- * mixed Tamil and English sentence, listens to it live, and asks the tutor to
- * reply. Costs a few seconds of credits. Run it with `npm run check:sarvam`.
+ * Checks the key and every Sarvam product against the real API: speaks a mixed
+ * Tamil and English sentence, listens to it live, asks the tutor to reply, then
+ * judges, translates and reads a code photo. Costs very little credit. Run it with `npm run check:sarvam`.
  */
+import { readFile } from 'node:fs/promises';
 import { validateEnv } from './config/env.js';
 import { Bulbul } from './sarvam/bulbul.js';
 import { SarvamChat } from './sarvam/chat.js';
 import { callSarvam } from './sarvam/http.js';
+import { Prism } from './sarvam/prism.js';
 import { Saaras } from './sarvam/saaras.js';
+import { Translator } from './sarvam/translate.js';
+import { Vision } from './sarvam/vision.js';
 import { buildMessages } from './sessions/tutor-prompt.js';
 import { LANGUAGE_CODES } from './languages/languages.js';
 
@@ -82,3 +86,21 @@ const reply = await new SarvamChat(options).reply(
   'check-sarvam',
 );
 console.log(`Sarvam 105B: "${reply}" (${since(start)})`);
+
+start = performance.now();
+const verdict = await new Prism(options).judge(
+  'Find two numbers in a list that add up to the target. What is your idea?',
+  SENTENCE,
+);
+console.log(`Sarvam Prism: ${verdict ?? 'unsure'} (${since(start)})`);
+
+start = performance.now();
+const english = await new Translator(options).toEnglish(SENTENCE, 'ta-IN');
+console.log(`Mayura: "${english}" (${since(start)})`);
+
+start = performance.now();
+const code = await new Vision(options).readCode(
+  await readFile('test/fixtures/handwritten-code.jpg'),
+  'image/jpeg',
+);
+console.log(`Sarvam Vision (${since(start)}):\n${code}`);
