@@ -15,12 +15,17 @@ December 25 to 30, 2026.
 - **Live captions** appear while you speak, and the language is detected on
   every turn.
 - The tutor replies out loud, in the language you just used.
+- **Answer labels** (on track, partly there, think again) appear on what you
+  say. After two misses in a row the tutor stops asking and gives a hint.
+- **English subtitles** under every turn, which you can switch off.
+- **Code check**: type code or photograph your notebook, correct what was read,
+  and the tutor tells you which line to look at.
 - If something fails, the session carries on: live captions fall back to a
   second speech API, missing audio falls back to text, and a blocked microphone
   falls back to typing.
 
-Next: the problem library and Socratic tutor loop, then code checking and
-Trace it with me, then voice control of every screen.
+Next: the problem library and Socratic tutor loop, then Trace it
+with me, then voice control of every screen.
 
 ## Sarvam products
 
@@ -30,6 +35,9 @@ Trace it with me, then voice control of every screen.
 | Saaras v4 REST | Fallback when realtime fails | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
 | Sarvam 105B | Tutor replies | [`chat.ts`](backend/src/sarvam/chat.ts) |
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
+| Sarvam Prism | Judges each answer and piece of code | [`prism.ts`](backend/src/sarvam/prism.ts) |
+| Sarvam Translate | English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
+| Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
 
 ## How a turn works
 
