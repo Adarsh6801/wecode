@@ -1,0 +1,27 @@
+import { Module, type FactoryProvider } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import { Bulbul } from './bulbul.js';
+import { SarvamChat } from './chat.js';
+import type { SarvamOptions } from './http.js';
+import { Saaras } from './saaras.js';
+
+function provide<T>(
+  client: new (options: SarvamOptions) => T,
+): FactoryProvider<T> {
+  return {
+    provide: client,
+    inject: [ConfigService],
+    useFactory: (config: ConfigService<Env, true>) =>
+      new client({
+        apiKey: config.get('SARVAM_API_KEY', { infer: true }),
+        baseUrl: config.get('SARVAM_BASE_URL', { infer: true }),
+      }),
+  };
+}
+
+@Module({
+  providers: [provide(Saaras), provide(Bulbul), provide(SarvamChat)],
+  exports: [Saaras, Bulbul, SarvamChat],
+})
+export class SarvamModule {}
