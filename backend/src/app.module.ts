@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { validateEnv, type Env } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
+import { SessionsModule } from './sessions/sessions.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { HealthController } from './health/health.controller.js';
         serverSelectionTimeoutMS: 5000,
       }),
     }),
+    SessionsModule,
   ],
   controllers: [HealthController],
 })
