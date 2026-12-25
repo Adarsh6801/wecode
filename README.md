@@ -57,7 +57,7 @@ The Sarvam key stays in the backend. Audio is never stored, only the text.
 ## Run it
 
 You need Node.js 22, MongoDB (local or Atlas) and a
-[Sarvam API key](https://dashboard.sarvam.ai).
+[Sarvam API key](https://indus.sarvam.ai).
 
 ```sh
 # Backend, on http://localhost:4000
