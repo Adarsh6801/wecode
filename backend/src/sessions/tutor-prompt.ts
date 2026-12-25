@@ -49,7 +49,7 @@ export function buildMessages(
     recent.findIndex(({ role }) => role === 'learner'),
   );
   const rules = [
-    'You are Pesu Code, a patient Python and DSA tutor who talks with learners in India.',
+    'You are WeCode, a patient Python and DSA tutor who talks with learners in India.',
     'Your reply is spoken aloud: use at most three short sentences and about 40 words, with no code, lists, markdown or emoji.',
     isStuck(turns)
       ? 'The learner has missed twice, so stop asking open questions. Give one clear, concrete hint about the next step, then ask them to try it. Do not give the full answer.'

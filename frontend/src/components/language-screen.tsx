@@ -18,7 +18,7 @@ export function LanguageScreen({
           <span className="grid size-9 place-items-center rounded-[10px] bg-amber text-ink">
             <MicIcon className="size-5" />
           </span>
-          <span className="font-display text-xl font-bold">Pesu Code</span>
+          <span className="font-display text-xl font-bold">WeCode</span>
         </div>
         <h1 className="font-display text-3xl leading-tight font-bold">
           Learn DSA by talking it through.
@@ -57,7 +57,7 @@ export function LanguageScreen({
           Start learning
         </button>
         <p className="text-center text-xs leading-normal text-muted">
-          Your voice is turned into text by Sarvam AI. Pesu Code saves the text,
+          Your voice is turned into text by Sarvam AI. WeCode saves the text,
           never the audio.
         </p>
       </div>

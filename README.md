@@ -1,4 +1,4 @@
-# Pesu Code
+# WeCode
 
 A Python and DSA tutor you talk to in the Indian language you think in. Explain
 your idea out loud, mix in English words, switch languages mid-sentence, and the

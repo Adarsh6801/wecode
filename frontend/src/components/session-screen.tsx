@@ -53,7 +53,7 @@ export function SessionScreen({
     return (
       <div className="flex grow flex-col items-center justify-center gap-5 px-8 text-center">
         <p className="leading-normal text-soft">
-          Pesu Code can’t reach its server. Check your connection and try again.
+          WeCode can’t reach its server. Check your connection and try again.
         </p>
         <button
           type="button"

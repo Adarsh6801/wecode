@@ -17,7 +17,7 @@ const malayalam = Noto_Sans_Malayalam({
 });
 
 export const metadata: Metadata = {
-  title: "Pesu Code",
+  title: "WeCode",
   description:
     "Learn DSA by talking it through, in the Indian language you think in.",
 };

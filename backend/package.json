@@ -1,7 +1,7 @@
 {
-  "name": "pesu-code-backend",
+  "name": "wecode-backend",
   "version": "0.0.1",
-  "description": "Pesu Code API: voice sessions on Sarvam AI",
+  "description": "WeCode API: voice sessions on Sarvam AI",
   "author": "",
   "private": true,
   "license": "UNLICENSED",

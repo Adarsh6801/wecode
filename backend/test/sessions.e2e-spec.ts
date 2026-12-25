@@ -17,7 +17,7 @@ import {
   type FakeSarvam,
 } from './fake-sarvam.js';
 
-const DATABASE = 'pesu-code-e2e';
+const DATABASE = 'wecode-e2e';
 
 describe('voice sessions (e2e)', () => {
   let app: INestApplication<Server>;

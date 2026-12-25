@@ -6,7 +6,7 @@ const envSchema = z.object({
     .trim()
     .min(1, 'is empty: add your key to backend/.env'),
   SARVAM_BASE_URL: z.url().default('https://api.sarvam.ai'),
-  MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/pesu-code'),
+  MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/wecode'),
   PORT: z.coerce.number().int().positive().default(4000),
   CORS_ORIGINS: z
     .string()
