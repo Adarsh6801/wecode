@@ -51,9 +51,7 @@ describe('buildMessages', () => {
 });
 
 describe('the approach', () => {
-  const taught = PROBLEMS.filter(({ ready }) => ready).map(({ slug }) =>
-    findProblem(slug)!,
-  );
+  const taught = PROBLEMS.map(({ slug }) => findProblem(slug)!);
   const reply = (problem: Lesson['problem'], move: Lesson['move']) =>
     buildMessages(lesson({ problem, move }))[0].content;
 

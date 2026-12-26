@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import { byWeek, searchProblems, type Problem } from "@/lib/problems";
-import { DifficultyPill, ReadyPill } from "./pills";
+import { DifficultyPill } from "./pills";
 
 export function HomeScreen({
   language,
@@ -87,9 +87,9 @@ export function HomeScreen({
       {problems && !searching && (
         <>
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">Ready with your tutor</h2>
+            <h2 className="text-sm font-semibold">Start here</h2>
             <ProblemRows
-              problems={problems.filter(({ ready }) => ready)}
+              problems={problems.filter(({ notes }) => notes === "written")}
               onOpen={onOpen}
             />
           </section>
@@ -187,7 +187,6 @@ function ProblemRow({
           </span>
         )}
       </span>
-      {!showWeek && problem.ready && <ReadyPill />}
       <DifficultyPill difficulty={problem.difficulty} />
     </button>
   );

@@ -1,3 +1,4 @@
+import { AUTO_NOTES } from './auto-notes.js';
 import { PROBLEM_LIST } from './problem-list.js';
 import { PROBLEM_NOTES } from './problem-notes.js';
 
@@ -18,6 +19,11 @@ export interface ProblemNotes {
   /** In our own words, since LeetCode's text is theirs. */
   statement: string;
   example: string;
+  /**
+   * The example as Python arguments, for tracing the learner's code. Missing
+   * when the problem asks for a class instead of a function.
+   */
+  args?: string;
   /** The approach to reach, given to the tutor only once it may say it. */
   idea: string;
   complexity: string;
@@ -34,12 +40,14 @@ export type TaughtProblem = ListedProblem & { notes: ProblemNotes };
 
 export const PROBLEMS = PROBLEM_LIST.map((problem) => ({
   ...problem,
-  /** Whether the tutor has notes, and so can teach it. */
-  ready: problem.slug in PROBLEM_NOTES,
+  /** Whether the notes were written by hand or by Sarvam 105B. */
+  notes:
+    problem.slug in PROBLEM_NOTES ? ('written' as const) : ('auto' as const),
 }));
 
 export function findProblem(slug: string): TaughtProblem | undefined {
   const problem = PROBLEM_LIST.find((listed) => listed.slug === slug);
-  const notes = PROBLEM_NOTES[slug];
+  const notes: ProblemNotes | undefined =
+    PROBLEM_NOTES[slug] ?? AUTO_NOTES[slug];
   return problem && notes && { ...problem, notes };
 }

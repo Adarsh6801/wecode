@@ -8,12 +8,14 @@ export interface Problem {
   week: number;
   topic: string;
   difficulty: Difficulty;
-  /** Whether the tutor can teach it yet. */
-  ready: boolean;
+  /** Who wrote the tutor's notes: us, or Sarvam 105B. */
+  notes: "written" | "auto";
 }
 
 export interface ProblemDetails extends Problem {
   statement?: string;
+  /** The statement in the learner's language, if it isn't English. */
+  translation?: string;
   example?: string;
 }
 

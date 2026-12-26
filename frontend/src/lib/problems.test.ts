@@ -7,7 +7,7 @@ const problem = (title: string, week: number, topic: string): Problem => ({
   week,
   topic,
   difficulty: "Easy",
-  ready: false,
+  notes: "auto",
 });
 const problems = [
   problem("Coin Change", 7, "Dynamic Programming"),

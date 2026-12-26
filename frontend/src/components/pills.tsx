@@ -16,10 +16,10 @@ export function DifficultyPill({ difficulty }: { difficulty: Difficulty }) {
   );
 }
 
-export function ReadyPill() {
+export function AutoNotesPill() {
   return (
-    <span className="shrink-0 rounded-full bg-[#eef0fb] px-2 py-0.5 text-[11px] font-semibold text-indigo">
-      Tutor ready
+    <span className="shrink-0 rounded-full bg-[#eef0fb] px-2 py-0.5 text-[11px] font-semibold text-slate">
+      Auto notes
     </span>
   );
 }
