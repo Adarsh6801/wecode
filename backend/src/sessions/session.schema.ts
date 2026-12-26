@@ -22,6 +22,13 @@ export interface Turn {
   at: Date;
 }
 
+/** What was said about each step of the learner's code running. */
+export interface SpokenTrace {
+  id: string;
+  language: LanguageCode;
+  say: string[];
+}
+
 export interface Session {
   /** A random UUID. Knowing it is what gives access to the session. */
   _id: string;
@@ -33,6 +40,8 @@ export interface Session {
   turns: Turn[];
   /** The array on the learner's screen. */
   board?: Board | null;
+  /** The latest few, so their steps can be spoken. */
+  traces?: SpokenTrace[];
   startedAt: Date;
   /** Set once the tutor has wrapped up. No turns are added after that. */
   endedAt?: Date;
@@ -96,6 +105,12 @@ export const sessionSchema = new Schema<Session>({
   language: { type: String, enum: LANGUAGE_CODES, required: true },
   turns: { type: [turnSchema], required: true },
   board: { type: boardSchema, default: null },
+  traces: [
+    new Schema<SpokenTrace>(
+      { id: String, language: String, say: [String] },
+      { _id: false, id: false },
+    ),
+  ],
   startedAt: { type: Date, required: true },
   endedAt: Date,
 });

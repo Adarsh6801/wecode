@@ -10,6 +10,8 @@ export interface Problem {
   difficulty: Difficulty;
   /** Who wrote the tutor's notes: us, or Sarvam 105B. */
   notes: "written" | "auto";
+  /** The example as Python arguments. Missing when code can't be traced. */
+  args?: string;
 }
 
 export interface ProblemDetails extends Problem {

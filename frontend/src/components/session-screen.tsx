@@ -16,6 +16,7 @@ import { CodeSheet } from "./code-sheet";
 import { Countdown } from "./countdown";
 import { EndDialog } from "./end-dialog";
 import { BackIcon, ReplayIcon } from "./icons";
+import { TraceSheet } from "./trace-sheet";
 import { VoiceControls } from "./voice-controls";
 
 const NOTICES: Record<Notice, string> = {
@@ -59,6 +60,11 @@ export function SessionScreen({
   );
   const { phase, turns, caption, notice } = state;
   const heard = languageName(state.heardLanguage) ?? "Another language";
+
+  // Seeing the code run is help, so in an interview it waits until the end.
+  const canTrace =
+    problem.args !== undefined &&
+    (phase === "ended" || (phase === "ready" && session.mode === "practice"));
 
   const [ending, setEnding] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -148,6 +154,11 @@ export function SessionScreen({
             turn={turn}
             showEnglish={state.showEnglish}
             speaking={phase === "speaking" && index === turns.length - 1}
+            onTrace={
+              canTrace && turn.code
+                ? () => session.openTrace(turn.code!)
+                : undefined
+            }
             onReplay={
               phase === "ready" || phase === "ended"
                 ? () => void session.replay(turn)
@@ -199,6 +210,13 @@ export function SessionScreen({
         <VoiceControls session={session} state={state} />
       )}
       {state.codeOpen && <CodeSheet session={session} />}
+      {state.tracing !== undefined && problem.args && (
+        <TraceSheet
+          session={session}
+          code={state.tracing}
+          args={problem.args}
+        />
+      )}
       {ending && phase !== "ended" && (
         <EndDialog
           canFinish={phase === "ready"}
@@ -215,11 +233,13 @@ function TurnBubble({
   turn,
   showEnglish,
   speaking,
+  onTrace,
   onReplay,
 }: {
   turn: Turn;
   showEnglish: boolean;
   speaking: boolean;
+  onTrace?(): void;
   onReplay?(): void;
 }) {
   const language = languageName(turn.language);
@@ -252,6 +272,15 @@ function TurnBubble({
           <pre className="mt-2 overflow-x-auto rounded-lg bg-ink/50 p-2.5 font-mono text-xs">
             {turn.code}
           </pre>
+        )}
+        {onTrace && (
+          <button
+            type="button"
+            onClick={onTrace}
+            className="mt-2 min-h-11 w-full rounded-xl bg-amber text-sm font-bold text-ink"
+          >
+            Trace it with me
+          </button>
         )}
         {english}
       </Bubble>

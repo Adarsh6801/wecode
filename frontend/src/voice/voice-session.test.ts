@@ -68,6 +68,7 @@ function setup() {
     english: vi.fn(async () => ({ english: "in English" })),
     finish: vi.fn(async () => ({ tutor: { ...tutor("bye"), index: 9 } })),
     readPhoto: vi.fn(async () => ({ code: "x = 1" })),
+    trace: vi.fn(async () => ({ steps: [{ text: "x is 1", audio: "/t/0" }] })),
   };
   const session = new VoiceSession(
     {
@@ -271,6 +272,23 @@ describe("VoiceSession", () => {
     await t.phase("speaking");
     expect(t.session.getState()).toMatchObject({ codeOpen: false });
     expect(t.session.getState().turns[1].code).toBe("x = 1");
+  });
+
+  it("stops listening while code is traced", async () => {
+    await t.begin();
+    t.session.openTrace("x = 1");
+    expect(t.session.getState().tracing).toBe("x = 1");
+    const resumed = t.microphone.resume.mock.calls.length;
+    const trace = { steps: [], problem: null };
+    expect(await t.session.explainTrace("x = 1", trace)).toHaveLength(1);
+    t.session.sayStep("/t/0");
+    expect(t.player.play).toHaveBeenLastCalledWith(["/t/0"]);
+    t.api.trace.mockRejectedValueOnce(new Error("offline"));
+    expect(await t.session.explainTrace("x = 1", trace)).toEqual([]);
+
+    t.session.closeTrace();
+    expect(t.session.getState().tracing).toBeUndefined();
+    expect(t.microphone.resume.mock.calls.length).toBe(resumed + 1);
   });
 
   it("shows the array the backend sends", async () => {

@@ -43,6 +43,8 @@ export const PROBLEMS = PROBLEM_LIST.map((problem) => ({
   /** Whether the notes were written by hand or by Sarvam 105B. */
   notes:
     problem.slug in PROBLEM_NOTES ? ('written' as const) : ('auto' as const),
+  /** The example as Python arguments, to run the learner's code on. */
+  args: (PROBLEM_NOTES[problem.slug] ?? AUTO_NOTES[problem.slug])?.args,
 }));
 
 export function findProblem(slug: string): TaughtProblem | undefined {

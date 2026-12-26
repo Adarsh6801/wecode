@@ -190,6 +190,7 @@ describe('voice sessions (e2e)', () => {
         ({ notes }: { notes: string }) => notes === 'written',
       ),
     ).toHaveLength(14);
+    expect(body.problems[0]).toHaveProperty('args');
     const { text } = await api().get('/api/problems/two-sum').expect(200);
     expect(text).toContain('sum equals the target');
     expect(text).not.toContain('hashmap');
@@ -230,6 +231,52 @@ describe('voice sessions (e2e)', () => {
     expect(lastPrompt()).toContain('million numbers');
     expect(lastPrompt()).toContain('i at 1');
     expect((await turn('two loops')).body.board.pointers).toHaveLength(1);
+  });
+
+  describe('Trace it with me', () => {
+    const run = {
+      language: 'ta-IN',
+      code: 'def f(nums):\n    total = 0\n    return total',
+      steps: [
+        { line: 2, changes: { total: '0' }, returned: null },
+        { line: 3, changes: {}, returned: '0' },
+      ],
+      problem: null,
+    };
+    const trace = (id: string, body: object = run) =>
+      api().post(`/api/sessions/${id}/trace`).send(body);
+
+    it('explains and speaks each step', async () => {
+      const { sessionId } = await createSession();
+      fake.replies = ['{"say":["total is 0","it returns 0"]}'];
+      const { steps } = (await trace(sessionId).expect(200)).body;
+      expect(steps.map(({ text }: { text: string }) => text)).toEqual([
+        'total is 0',
+        'it returns 0',
+      ]);
+      expect(lastPrompt()).toContain('Tamil');
+      await api().get(steps[1].audio).expect(200);
+      await api().get(steps[1].audio.replace(/1$/, '2')).expect(404);
+    });
+
+    it('does without words when they do not fit the steps', async () => {
+      const { sessionId } = await createSession();
+      fake.replies = ['{"say":["only one"]}'];
+      expect((await trace(sessionId).expect(200)).body).toEqual({ steps: [] });
+    });
+
+    it('waits until an interview is over', async () => {
+      const { sessionId } = await createSession('ta-IN', 'interview');
+      await trace(sessionId).expect(409);
+      await api().post(`/api/sessions/${sessionId}/finish`).expect(200);
+      await trace(sessionId).expect(200);
+    });
+
+    it('refuses a trace that is too long', async () => {
+      const { sessionId } = await createSession();
+      const steps = Array(10).fill(run.steps[0]);
+      await trace(sessionId, { ...run, steps }).expect(400);
+    });
   });
 
   it('teaches a whole lesson, from first idea to wrap-up', async () => {

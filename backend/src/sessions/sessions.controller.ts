@@ -22,6 +22,7 @@ import { LANGUAGE_CODES } from '../languages/languages.js';
 import { MODES } from '../problems/problems.js';
 import { SarvamErrorFilter } from '../sarvam/sarvam-error.filter.js';
 import { SessionsService } from './sessions.service.js';
+import { traceRequest, type TraceRequest } from './trace.js';
 
 const createSession = z.object({
   problemSlug: z.string().max(100),
@@ -70,6 +71,26 @@ export class SessionsController {
   @HttpCode(200)
   finish(@Param('id', ParseUUIDPipe) id: string) {
     return this.sessions.finish(id);
+  }
+
+  @Post(':id/trace')
+  @HttpCode(200)
+  trace(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: traceRequest }) body: TraceRequest,
+  ) {
+    return this.sessions.trace(id, body);
+  }
+
+  @Get(':id/traces/:trace/audio/:step')
+  @Header('Cache-Control', 'private, max-age=3600')
+  async traceAudio(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('trace', ParseUUIDPipe) trace: string,
+    @Param('step', ParseIntPipe) step: number,
+  ) {
+    const audio = await this.sessions.traceAudio(id, trace, step);
+    return new StreamableFile(audio, { type: 'audio/mpeg' });
   }
 
   @Post(':id/photo')

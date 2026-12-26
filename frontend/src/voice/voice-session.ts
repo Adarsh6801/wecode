@@ -6,6 +6,7 @@ import {
   type Turn,
 } from "@/lib/api";
 import type { LanguageCode } from "@/lib/languages";
+import type { Trace } from "@/trace/trace";
 import type { CaptionHandlers, Captions } from "./captions";
 import type { ListenMode, Microphone } from "./microphone";
 import type { Player } from "./player";
@@ -37,6 +38,8 @@ export interface VoiceState {
   hasMic: boolean;
   /** The code sheet is open, so listening waits. */
   codeOpen: boolean;
+  /** The code being traced. Listening waits for this too. */
+  tracing?: string;
   /** Whether turns show their English subtitle. */
   showEnglish: boolean;
   turns: Turn[];
@@ -54,7 +57,7 @@ export interface VoiceState {
 export interface VoiceDeps {
   api: Pick<
     Api,
-    "createSession" | "addTurn" | "finish" | "english" | "readPhoto"
+    "createSession" | "addTurn" | "finish" | "english" | "readPhoto" | "trace"
   >;
   microphone: Microphone;
   player: Player;
@@ -165,6 +168,35 @@ export class VoiceSession {
   closeCode(): void {
     this.update({ codeOpen: false });
     if (this.state.phase === "ready") this.ready();
+  }
+
+  openTrace(code: string): void {
+    if (this.state.phase !== "ready" && this.state.phase !== "ended") return;
+    this.update({ tracing: code, notice: undefined });
+    void this.pauseMic();
+  }
+
+  closeTrace(): void {
+    this.deps.player.stop();
+    this.update({ tracing: undefined });
+    if (this.state.phase === "ready") this.ready();
+  }
+
+  /** Words for each step. None when that fails: the steps still show. */
+  async explainTrace(code: string, { steps, problem }: Trace) {
+    const { heardLanguage: language } = this.state;
+    return this.deps.api
+      .trace(this.sessionId, { code, language, steps, problem })
+      .then(
+        (said) => said.steps,
+        () => [],
+      );
+  }
+
+  sayStep(audio?: string): void {
+    this.deps.player.stop();
+    if (!audio || this.state.tracing === undefined) return;
+    this.deps.player.play([audio]).catch(() => undefined);
   }
 
   readPhoto(photo: Blob): Promise<string> {
@@ -378,7 +410,8 @@ export class VoiceSession {
       return;
     }
     if (!this.state.hasMic) return;
-    if (this.state.muted || this.state.codeOpen) void this.pauseMic();
+    const { muted, codeOpen, tracing } = this.state;
+    if (muted || codeOpen || tracing !== undefined) void this.pauseMic();
     else {
       this.deps.microphone.resume().catch(() => {
         this.update({ hasMic: false, notice: "mic_blocked" });

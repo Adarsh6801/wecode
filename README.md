@@ -7,12 +7,13 @@ tutor answers with the next question instead of the answer.
 Built for the Learn a New Skill track of the Sarvam Year-End Hackathon,
 December 25 to 30, 2026.
 
-## What works today (Day 2)
+## What works today (Day 3)
 
 - Pick one of 11 languages, choose a problem, tap Start once, then just talk.
 - **Problem library**: 141 problems over 12 weeks, with search. The tutor can
-  teach six so far: Two Sum, Valid Anagram, Reverse Linked List, Maximum Depth
-  of Binary Tree, Valid Parentheses and Number of Islands.
+  teach all of them: 14 from notes written by hand, and 127 from automatic
+  notes, which are labelled in the app.
+- **Problem statements in your language**, with the English one tap away.
 - **Practice** goes from idea to time complexity to code to a spoken summary.
   Help grows with each miss, and the answer comes only if you ask twice or stay
   stuck.
@@ -27,12 +28,17 @@ December 25 to 30, 2026.
 - **English subtitles** under every turn, which you can switch off.
 - **Code check**: type code or photograph your notebook, correct what was read,
   and the tutor tells you which line to look at.
+- **Array view**: say "nums 3, 2, 4", then "move i to index 2" or "swap 0 and
+  2", in any of the languages, and watch the array change.
+- **Trace it with me**: your own code runs on the example, and the tutor talks
+  you through each step: the line, the variables and the array. Errors and
+  loops that never end are shown on the step where they happen. In a mock
+  interview it waits until the end.
 - If something fails, the session carries on: live captions fall back to a
   second speech API, missing audio falls back to text, and a blocked microphone
   falls back to typing.
 
-Next: notes for more problems and Trace it with me, then a scored summary and
-voice control of every screen.
+Next: a scored summary and voice control of every screen.
 
 ## Sarvam products
 
@@ -40,10 +46,11 @@ voice control of every screen.
 | --- | --- | --- |
 | Saaras v4 realtime | Live captions and language detection | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
 | Saaras v4 REST | Fallback when realtime fails | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
-| Sarvam 105B | Tutor replies | [`chat.ts`](backend/src/sarvam/chat.ts) |
+| Sarvam 105B | Tutor replies, the words for each traced step, and the automatic notes | [`chat.ts`](backend/src/sarvam/chat.ts), [`write-auto-notes.mjs`](backend/scripts/write-auto-notes.mjs) |
+| Sarvam 105B | Hears array commands | [`board-reader.ts`](backend/src/sarvam/board-reader.ts) |
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
 | Sarvam Prism | Judges each answer and piece of code, and hears when you want a hint or to stop | [`prism.ts`](backend/src/sarvam/prism.ts) |
-| Sarvam Translate | English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
+| Sarvam Translate | Problem statements, English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
 | Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
 
 ## How a turn works
@@ -79,7 +86,17 @@ it too early.
 **Adding problems.** The list comes from
 [`dsa-checklist.md`](backend/data/dsa-checklist.md): edit it and run
 `npm run import:problems` in `backend`. Teaching notes are in
-[`problem-notes.ts`](backend/src/problems/problem-notes.ts).
+[`problem-notes.ts`](backend/src/problems/problem-notes.ts). For problems
+without them, `npm run write:notes` (needs Python 3) has Sarvam 105B write some
+into [`auto-notes.ts`](backend/src/problems/auto-notes.ts). Notes are kept only
+if they pass checks for giveaways in the hints and, where the example can be
+run, if the model's own solution gives the expected answer on it.
+
+**How tracing works.** Python runs in the browser with
+[Pyodide](https://pyodide.org), in a worker that can be stopped, so a learner's
+code never reaches the server. [`tracer.py`](frontend/public/trace/tracer.py)
+records what each line did. Sarvam 105B only puts those facts into words, so the
+values on screen are always the real ones.
 
 The Sarvam key stays in the backend. Audio is never stored, only the text.
 

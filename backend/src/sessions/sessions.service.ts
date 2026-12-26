@@ -24,9 +24,13 @@ import { applyActions, describe } from './board.js';
 import { giveaways } from './giveaways.js';
 import { NEW_PROGRESS, nextMove } from './next-move.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
+import { traceFacts, traceMessages, type TraceRequest } from './trace.js';
 import { buildMessages, HISTORY_TURNS, type Lesson } from './tutor-prompt.js';
 
 export const INTERVIEW_SECONDS = 15 * 60;
+
+/** Traces kept for each session. */
+const MAX_TRACES = 5;
 
 /** Earlier answers shown to Prism, for ideas given in pieces. */
 const EARLIER_ANSWERS = 2;
@@ -225,6 +229,52 @@ export class SessionsService {
     const english = await this.translator.toEnglish(turn.text, turn.language);
     await this.annotate(id, index, { english });
     return english;
+  }
+
+  /**
+   * Explains what the learner's code did, a sentence for each step and for the
+   * problem that stopped it. Without `say`, the page shows the plain facts.
+   */
+  async trace(id: string, request: TraceRequest) {
+    const session = await this.find(id);
+    // Seeing the code run is help, which an interviewer wouldn't give.
+    if (session.mode === 'interview' && !session.endedAt) {
+      throw new ConflictException({ code: 'interview_open' });
+    }
+    const facts = traceFacts(request);
+    if (facts.length === 0) return { steps: [] };
+    const language = toSpokenLanguage(request.language) ?? session.language;
+    const { title, notes } = this.problemOf(session);
+    const say = await this.chat
+      .sentences(
+        traceMessages(facts, title, notes.example, language),
+        facts.length,
+        id,
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(`Trace not explained: ${String(error)}`);
+        return undefined;
+      });
+    if (!say) return { steps: [] };
+    const trace = { id: randomUUID(), language, say };
+    await this.sessions.updateOne(
+      { _id: id },
+      { $push: { traces: { $each: [trace], $slice: -MAX_TRACES } } },
+    );
+    return {
+      steps: say.map((text, step) => ({
+        text,
+        audio: `/api/sessions/${id}/traces/${trace.id}/audio/${step}`,
+      })),
+    };
+  }
+
+  async traceAudio(id: string, traceId: string, step: number): Promise<Buffer> {
+    const { traces } = await this.find(id);
+    const trace = traces?.find((each) => each.id === traceId);
+    const sentence = trace?.say[step];
+    if (!trace || !sentence) throw new NotFoundException();
+    return this.speech.speak(sentence, trace.language);
   }
 
   /** Reads code from a photo. The photo itself is not saved. */

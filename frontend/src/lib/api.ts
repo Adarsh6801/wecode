@@ -1,4 +1,5 @@
 import type { LanguageCode } from "./languages";
+import type { Trace } from "@/trace/trace";
 import type { Mode, Problem, ProblemDetails } from "./problems";
 
 export const API_URL =
@@ -88,6 +89,15 @@ export const api = {
   english: (sessionId: string, turn: number) =>
     request<{ english: string }>(
       `/api/sessions/${sessionId}/turns/${turn}/english`,
+    ),
+  /** One spoken sentence for each step, or none if that failed. */
+  trace: (
+    sessionId: string,
+    trace: Trace & { code: string; language: string },
+  ) =>
+    post<{ steps: { text: string; audio: string }[] }>(
+      `/api/sessions/${sessionId}/trace`,
+      trace,
     ),
   readPhoto: (sessionId: string, photo: Blob) => {
     const body = new FormData();
