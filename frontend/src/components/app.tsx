@@ -60,6 +60,7 @@ export function App() {
       ) : !session ? (
         <ProblemScreen
           problem={problem}
+          language={language}
           onBack={() => setProblem(undefined)}
           onStart={(mode) => start(problem, mode)}
         />

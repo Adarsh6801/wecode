@@ -29,6 +29,7 @@ export interface FakeSarvam {
     chat?: number;
     speech?: number;
     judge?: number;
+    translate?: number;
   };
   /** What the tutor says next, before going back to REPLY. */
   replies: string[];
@@ -118,7 +119,13 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
           });
         }
       } else if (path === '/translate') {
-        send(200, { translated_text: ENGLISH, source_language_code: 'ta-IN' });
+        if (fake.fail.translate) send(fake.fail.translate, { error: {} });
+        else {
+          send(200, {
+            translated_text: ENGLISH,
+            source_language_code: 'ta-IN',
+          });
+        }
       } else if (path === '/doc-ai/v1/job/parse') {
         send(201, { job_id: 'fake', status: 'pending' });
       } else if (path === '/doc-ai/v1/job/fake/status') {

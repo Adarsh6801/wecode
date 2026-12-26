@@ -56,7 +56,8 @@ const post = <T>(path: string, body: object) =>
 
 export const api = {
   problems: () => request<{ problems: Problem[] }>("/api/problems"),
-  problem: (slug: string) => request<ProblemDetails>(`/api/problems/${slug}`),
+  problem: (slug: string, language: LanguageCode) =>
+    request<ProblemDetails>(`/api/problems/${slug}?language=${language}`),
   createSession: (options: SessionOptions) =>
     post<{ sessionId: string; tutor: Turn; secondsLeft?: number }>(
       "/api/sessions",

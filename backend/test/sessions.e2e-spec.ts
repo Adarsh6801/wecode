@@ -76,6 +76,23 @@ describe('voice sessions (e2e)', () => {
     );
   }
 
+  it('translates a statement once and keeps it', async () => {
+    const get = (language: string) =>
+      api().get(`/api/problems/two-sum?language=${language}`).expect(200);
+    const translations = () =>
+      fake.requests.filter(({ path }) => path === '/translate').length;
+    const [first] = await Promise.all([get('ta-IN'), get('ta-IN')]);
+    expect(first.body.translation).toBe(ENGLISH);
+    expect(first.body.idea).toBeUndefined();
+    await get('ta-IN');
+    expect(translations()).toBe(1);
+    expect((await get('en-IN')).body.translation).toBeUndefined();
+    fake.fail.translate = 500;
+    const failed = await get('ml-IN');
+    expect(failed.body.statement).toContain('target');
+    expect(failed.body.translation).toBeUndefined();
+  });
+
   it('opens the problem out loud', async () => {
     const { tutor } = await createSession();
     expect(tutor.text).toBe(REPLY);
@@ -168,15 +185,17 @@ describe('voice sessions (e2e)', () => {
     const { body } = await api().get('/api/problems').expect(200);
     expect(body.problems).toHaveLength(141);
     expect(
-      body.problems.filter(({ ready }: { ready: boolean }) => ready),
-    ).toHaveLength(6);
+      body.problems.filter(
+        ({ notes }: { notes: string }) => notes === 'written',
+      ),
+    ).toHaveLength(14);
     const { text } = await api().get('/api/problems/two-sum').expect(200);
-    expect(text).toContain('add up to the target');
+    expect(text).toContain('sum equals the target');
     expect(text).not.toContain('hashmap');
     await api().get('/api/problems/nope').expect(404);
     await api()
       .post('/api/sessions')
-      .send({ problemSlug: '3sum', mode: 'practice', language: 'ta-IN' })
+      .send({ problemSlug: 'nope', mode: 'practice', language: 'ta-IN' })
       .expect(404);
   });
 
