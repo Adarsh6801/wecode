@@ -7,16 +7,23 @@ tutor answers with the next question instead of the answer.
 Built for the Learn a New Skill track of the Sarvam Year-End Hackathon,
 December 25 to 30, 2026.
 
-## What works today (Day 1)
+## What works today (Day 2)
 
-- Pick one of 11 languages, tap Start once, then just talk.
+- Pick one of 11 languages, choose a problem, tap Start once, then just talk.
+- **Problem library**: 141 problems over 12 weeks, with search. The tutor can
+  teach six so far: Two Sum, Valid Anagram, Reverse Linked List, Maximum Depth
+  of Binary Tree, Valid Parentheses and Number of Islands.
+- **Practice** goes from idea to time complexity to code to a spoken summary.
+  Help grows with each miss, and the answer comes only if you ask twice or stay
+  stuck.
+- **Mock interview** has a 15-minute clock, no hints and no labels.
 - **Conversation mode** finds where each phrase starts and ends on the device.
   **Hold to talk** is there for noisy rooms.
 - **Live captions** appear while you speak, and the language is detected on
   every turn.
 - The tutor replies out loud, in the language you just used.
 - **Answer labels** (on track, partly there, think again) appear on what you
-  say. After two misses in a row the tutor stops asking and gives a hint.
+  say in practice.
 - **English subtitles** under every turn, which you can switch off.
 - **Code check**: type code or photograph your notebook, correct what was read,
   and the tutor tells you which line to look at.
@@ -24,8 +31,8 @@ December 25 to 30, 2026.
   second speech API, missing audio falls back to text, and a blocked microphone
   falls back to typing.
 
-Next: the problem library and Socratic tutor loop, then Trace it
-with me, then voice control of every screen.
+Next: notes for more problems and Trace it with me, then a scored summary and
+voice control of every screen.
 
 ## Sarvam products
 
@@ -35,7 +42,7 @@ with me, then voice control of every screen.
 | Saaras v4 REST | Fallback when realtime fails | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
 | Sarvam 105B | Tutor replies | [`chat.ts`](backend/src/sarvam/chat.ts) |
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
-| Sarvam Prism | Judges each answer and piece of code | [`prism.ts`](backend/src/sarvam/prism.ts) |
+| Sarvam Prism | Judges each answer and piece of code, and hears when you want a hint or to stop | [`prism.ts`](backend/src/sarvam/prism.ts) |
 | Sarvam Translate | English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
 | Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
 
@@ -52,13 +59,27 @@ sequenceDiagram
   A->>S: Saaras v4 realtime
   S-->>B: captions while the learner talks
   B->>A: final text and language
-  A->>S: Sarvam 105B
+  A->>S: Sarvam Prism judges the answer
+  A->>A: pick the next move
+  A->>S: Sarvam 105B puts it into words
   A->>M: save both turns as text
   A-->>B: the tutor's reply
   B->>A: ask for each sentence's audio
   A->>S: Bulbul v4 Flash
   S-->>B: the tutor speaks
 ```
+
+**Why the tutor doesn't give the answer away.** Told to keep a solution secret,
+a chat model still lets it slip. So Prism judges the answer against the teaching
+notes, plain code picks the next move ([`next-move.ts`](backend/src/sessions/next-move.ts)),
+and Sarvam 105B only sees the solution in moves that may reveal it. A last check
+([`giveaways.ts`](backend/src/sessions/giveaways.ts)) rewrites replies that name
+it too early.
+
+**Adding problems.** The list comes from
+[`dsa-checklist.md`](backend/data/dsa-checklist.md): edit it and run
+`npm run import:problems` in `backend`. Teaching notes are in
+[`problem-notes.ts`](backend/src/problems/problem-notes.ts).
 
 The Sarvam key stays in the backend. Audio is never stored, only the text.
 
