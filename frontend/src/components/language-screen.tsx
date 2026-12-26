@@ -5,11 +5,13 @@ import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import { MicIcon } from "./icons";
 
 export function LanguageScreen({
-  onStart,
+  initial = "ta-IN",
+  onContinue,
 }: {
-  onStart(language: LanguageCode): void;
+  initial?: LanguageCode;
+  onContinue(language: LanguageCode): void;
 }) {
-  const [selected, setSelected] = useState<LanguageCode>("ta-IN");
+  const [selected, setSelected] = useState<LanguageCode>(initial);
 
   return (
     <>
@@ -51,10 +53,10 @@ export function LanguageScreen({
       <div className="flex flex-col gap-3 px-6 pt-3 pb-7">
         <button
           type="button"
-          onClick={() => onStart(selected)}
+          onClick={() => onContinue(selected)}
           className="min-h-14 rounded-2xl bg-amber text-base font-bold text-ink"
         >
-          Start learning
+          Continue
         </button>
         <p className="text-center text-xs leading-normal text-muted">
           Your voice is turned into text by Sarvam AI. WeCode saves the text,

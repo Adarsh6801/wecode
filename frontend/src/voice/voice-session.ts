@@ -1,4 +1,4 @@
-import { ApiError, type Api, type Turn } from "@/lib/api";
+import { ApiError, type Api, type SessionOptions, type Turn } from "@/lib/api";
 import type { LanguageCode } from "@/lib/languages";
 import type { CaptionHandlers, Captions } from "./captions";
 import type { ListenMode, Microphone } from "./microphone";
@@ -11,6 +11,8 @@ export type Phase =
   | "hearing"
   | "thinking"
   | "speaking"
+  /** The tutor has wrapped up. The conversation can still be read. */
+  | "ended"
   | "failed";
 
 export type Notice =
@@ -36,15 +38,22 @@ export interface VoiceState {
   caption: string;
   /** The language last heard, for the chip. */
   heardLanguage: string;
+  /** When the interview is over, on the `performance.now()` clock. */
+  endsAt?: number;
   notice?: Notice;
 }
 
 export interface VoiceDeps {
-  api: Api;
+  api: Pick<
+    Api,
+    "createSession" | "addTurn" | "finish" | "english" | "readPhoto"
+  >;
   microphone: Microphone;
   player: Player;
   createCaptions(sessionId: string, handlers: CaptionHandlers): Captions;
 }
+
+let created = 0;
 
 /**
  * One spoken session: listen, caption, ask the tutor, speak the reply, listen
@@ -55,11 +64,16 @@ export class VoiceSession {
   private readonly subscribers = new Set<() => void>();
   private sessionId = "";
   private captions?: Captions;
-  private ended = false;
+  /** The learner has left. */
+  private left = false;
+  private wrappedUp = false;
+  private clock?: ReturnType<typeof setTimeout>;
+  /** Tells sessions apart on this page. */
+  readonly id = (created += 1);
 
   constructor(
     private readonly deps: VoiceDeps,
-    private readonly language: LanguageCode,
+    private readonly options: SessionOptions,
   ) {
     this.state = {
       phase: "connecting",
@@ -70,8 +84,12 @@ export class VoiceSession {
       showEnglish: true,
       turns: [],
       caption: "",
-      heardLanguage: language,
+      heardLanguage: options.language,
     };
+  }
+
+  get mode() {
+    return this.options.mode;
   }
 
   readonly getState = () => this.state;
@@ -98,9 +116,10 @@ export class VoiceSession {
       );
     let greeting: Turn;
     try {
-      const session = await api.createSession(this.language);
+      const session = await api.createSession(this.options);
       this.sessionId = session.sessionId;
       greeting = session.tutor;
+      this.startClock(session.secondsLeft);
     } catch {
       await mic;
       await microphone.close().catch(() => undefined);
@@ -108,7 +127,7 @@ export class VoiceSession {
       return;
     }
     const hasMic = await mic;
-    if (this.ended) return void microphone.close().catch(() => undefined);
+    if (this.left) return void microphone.close().catch(() => undefined);
     if (hasMic) {
       this.captions = createCaptions(this.sessionId, {
         onPartial: (caption, language) =>
@@ -195,12 +214,30 @@ export class VoiceSession {
   }
 
   async replay(turn: Turn): Promise<void> {
-    if (this.state.phase !== "ready") return;
+    if (this.state.phase !== "ready" && this.state.phase !== "ended") return;
     await this.speak(turn);
   }
 
+  /** Asks the tutor to wrap up now. */
+  async finish(): Promise<void> {
+    if (this.state.phase !== "ready") return;
+    this.update({ phase: "thinking", codeOpen: false, notice: undefined });
+    await this.pauseMic();
+    try {
+      const { tutor } = await this.deps.api.finish(this.sessionId);
+      this.wrappedUp = true;
+      this.update({ turns: [...this.state.turns, tutor] });
+      void this.addEnglish();
+      await this.speak(tutor);
+    } catch (error) {
+      this.failTurn(error);
+    }
+  }
+
+  /** Leaves without a summary. */
   end(): void {
-    this.ended = true;
+    this.left = true;
+    clearTimeout(this.clock);
     this.deps.player.stop();
     this.captions?.close();
     this.deps.microphone.close().catch(() => undefined);
@@ -244,7 +281,7 @@ export class VoiceSession {
       ],
     });
     try {
-      const { learner, tutor } = await this.deps.api.addTurn(
+      const { learner, tutor, ended } = await this.deps.api.addTurn(
         this.sessionId,
         said,
       );
@@ -253,14 +290,28 @@ export class VoiceSession {
         turns: [...this.state.turns.slice(0, -1), learner, tutor],
         heardLanguage: learner.language,
       });
-      void this.addVerdict(learner);
+      this.wrappedUp = ended;
       void this.addEnglish();
       await this.speak(tutor);
     } catch (error) {
-      const outOfCredits =
-        error instanceof ApiError && error.code === "out_of_credits";
-      this.ready(outOfCredits ? "out_of_credits" : "tutor_failed");
+      this.failTurn(error);
     }
+  }
+
+  private failTurn(error: unknown): void {
+    const code = error instanceof ApiError ? error.code : undefined;
+    // The tutor wrapped up, but its reply was lost on the way.
+    if (code === "session_ended") this.wrappedUp = true;
+    // Not asked again by itself, or a failure would repeat without end.
+    this.state = { ...this.state, endsAt: undefined };
+    this.ready(code === "out_of_credits" ? code : "tutor_failed");
+  }
+
+  private startClock(seconds?: number): void {
+    if (seconds === undefined || this.left) return;
+    this.update({ endsAt: performance.now() + seconds * 1000 });
+    // Someone still talking gets to finish: `ready` checks the time as well.
+    this.clock = setTimeout(() => void this.finish(), seconds * 1000);
   }
 
   /**
@@ -283,18 +334,7 @@ export class VoiceSession {
     );
   }
 
-  private async addVerdict({ index }: Turn): Promise<void> {
-    if (index === undefined) return;
-    const result = await this.deps.api
-      .verdict(this.sessionId, index)
-      .catch(() => undefined);
-    if (result?.verdict) this.annotate(index, { verdict: result.verdict });
-  }
-
-  private annotate(
-    index: number,
-    fields: Pick<Turn, "english" | "verdict">,
-  ): void {
+  private annotate(index: number, fields: Pick<Turn, "english">): void {
     this.update({
       turns: this.state.turns.map((turn) =>
         turn.index === index ? { ...turn, ...fields } : turn,
@@ -303,7 +343,7 @@ export class VoiceSession {
   }
 
   private async speak(turn: Turn): Promise<void> {
-    if (this.ended) return;
+    if (this.left) return;
     // Paused while the tutor talks, so it doesn't hear itself.
     await this.pauseMic();
     this.update({ phase: "speaking" });
@@ -316,8 +356,18 @@ export class VoiceSession {
   }
 
   private ready(notice?: Notice): void {
-    if (this.ended) return;
+    if (this.left) return;
+    if (this.wrappedUp) {
+      clearTimeout(this.clock);
+      this.update({ phase: "ended", caption: "", notice, endsAt: undefined });
+      void this.pauseMic();
+      return;
+    }
     this.update({ phase: "ready", caption: "", notice });
+    if (this.state.endsAt && performance.now() >= this.state.endsAt) {
+      void this.finish();
+      return;
+    }
     if (!this.state.hasMic) return;
     if (this.state.muted || this.state.codeOpen) void this.pauseMic();
     else {
@@ -334,7 +384,7 @@ export class VoiceSession {
   }
 
   private update(change: Partial<VoiceState>): void {
-    if (this.ended) return;
+    if (this.left) return;
     this.state = { ...this.state, ...change };
     for (const subscriber of this.subscribers) subscriber();
   }

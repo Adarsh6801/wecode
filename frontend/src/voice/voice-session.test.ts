@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Turn } from "@/lib/api";
 import type { CaptionHandlers } from "./captions";
 import type { UtteranceHandlers } from "./utterance-gate";
@@ -39,10 +39,13 @@ function setup() {
     stop: vi.fn(() => finishPlaying()),
   };
   const api = {
-    createSession: vi.fn(async () => ({
-      sessionId: "s1",
-      tutor: { ...tutor("hi"), index: 0 },
-    })),
+    createSession: vi.fn(
+      async (): Promise<{
+        sessionId: string;
+        tutor: Turn;
+        secondsLeft?: number;
+      }> => ({ sessionId: "s1", tutor: { ...tutor("hi"), index: 0 } }),
+    ),
     addTurn: vi.fn(
       async (_id: string, turn: { text: string; code?: string }) => {
         const index = (saved += 2);
@@ -50,15 +53,17 @@ function setup() {
           learner: {
             ...tutor(turn.text),
             role: "learner" as const,
+            verdict: "partly" as const,
             code: turn.code,
             index: index - 1,
           },
           tutor: { ...tutor("reply"), index },
+          ended: turn.text === "bye",
         };
       },
     ),
     english: vi.fn(async () => ({ english: "in English" })),
-    verdict: vi.fn(async () => ({ verdict: "partly" as const })),
+    finish: vi.fn(async () => ({ tutor: { ...tutor("bye"), index: 9 } })),
     readPhoto: vi.fn(async () => ({ code: "x = 1" })),
   };
   const session = new VoiceSession(
@@ -71,7 +76,7 @@ function setup() {
         return captions;
       },
     },
-    "ta-IN",
+    { problemSlug: "two-sum", mode: "interview", language: "ta-IN" },
   );
   const phase = (expected: string) =>
     vi.waitFor(() => expect(session.getState().phase).toBe(expected));
@@ -217,7 +222,7 @@ describe("VoiceSession", () => {
     expect(t.captions.close).toHaveBeenCalled();
   });
 
-  it("adds the verdict and English after the reply", async () => {
+  it("shows the verdict, and English when it arrives", async () => {
     await t.begin();
     void t.session.type("hello");
     await vi.waitFor(() => {
@@ -231,9 +236,8 @@ describe("VoiceSession", () => {
     });
   });
 
-  it("carries on when the verdict and English fail", async () => {
+  it("carries on when English fails", async () => {
     t.api.english.mockRejectedValue(new Error("down"));
-    t.api.verdict.mockRejectedValue(new Error("down"));
     await t.begin();
     void t.session.type("hello");
     await t.phase("speaking");
@@ -264,5 +268,82 @@ describe("VoiceSession", () => {
     await t.phase("speaking");
     expect(t.session.getState()).toMatchObject({ codeOpen: false });
     expect(t.session.getState().turns[1].code).toBe("x = 1");
+  });
+
+  it("ends after the tutor wraps up, and stops listening", async () => {
+    await t.begin();
+    void t.session.type("bye");
+    await t.phase("speaking");
+    t.microphone.resume.mockClear();
+    t.player.stop();
+    await t.phase("ended");
+    expect(t.microphone.resume).not.toHaveBeenCalled();
+    void t.session.type("more");
+    expect(t.api.addTurn).toHaveBeenCalledTimes(1);
+    void t.session.replay(tutor("bye"));
+    await t.phase("speaking");
+    t.player.stop();
+    await t.phase("ended");
+  });
+
+  it("finishes on request, and goes on if that fails", async () => {
+    await t.begin();
+    t.api.finish.mockRejectedValueOnce(new Error("down"));
+    await t.session.finish();
+    expect(t.session.getState()).toMatchObject({
+      phase: "ready",
+      notice: "tutor_failed",
+    });
+    void t.session.finish();
+    await t.phase("speaking");
+    expect(t.session.getState().turns.at(-1)?.text).toBe("bye");
+  });
+
+  describe("with a clock", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      t.api.createSession.mockResolvedValue({
+        sessionId: "s1",
+        tutor: { ...tutor("hi"), index: 0 },
+        secondsLeft: 60,
+      });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    it("wraps up when time runs out", async () => {
+      void t.session.start();
+      await settle();
+      t.player.stop();
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(t.api.finish).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(t.api.finish).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the learner finish talking first", async () => {
+      void t.session.start();
+      await settle();
+      t.player.stop();
+      await settle();
+      t.mic.onStart();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(t.api.finish).not.toHaveBeenCalled();
+      t.mic.onEnd();
+      t.heard.onFinal("done", "ta-IN");
+      await settle();
+      t.player.stop();
+      await settle();
+      expect(t.api.finish).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the clock when the learner leaves", async () => {
+      void t.session.start();
+      await settle();
+      t.session.end();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(t.api.finish).not.toHaveBeenCalled();
+    });
   });
 });

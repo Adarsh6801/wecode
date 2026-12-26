@@ -1,4 +1,5 @@
 import type { LanguageCode } from "./languages";
+import type { Mode, Problem, ProblemDetails } from "./problems";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -14,9 +15,16 @@ export interface Turn {
   code?: string;
   /** Paths to the spoken reply, a sentence each, to play in order. */
   audio: string[];
+  /** Never sent in an interview. */
+  verdict?: Verdict;
   /** Filled in after the turn appears. */
   english?: string;
-  verdict?: Verdict;
+}
+
+export interface SessionOptions {
+  problemSlug: string;
+  mode: Mode;
+  language: LanguageCode;
 }
 
 export class ApiError extends Error {
@@ -47,23 +55,27 @@ const post = <T>(path: string, body: object) =>
   });
 
 export const api = {
-  createSession: (language: LanguageCode) =>
-    post<{ sessionId: string; tutor: Turn }>("/api/sessions", { language }),
+  problems: () => request<{ problems: Problem[] }>("/api/problems"),
+  problem: (slug: string) => request<ProblemDetails>(`/api/problems/${slug}`),
+  createSession: (options: SessionOptions) =>
+    post<{ sessionId: string; tutor: Turn; secondsLeft?: number }>(
+      "/api/sessions",
+      options,
+    ),
   addTurn: (
     sessionId: string,
     turn: { text: string; language?: string; code?: string },
   ) =>
-    post<{ learner: Turn; tutor: Turn }>(
+    post<{ learner: Turn; tutor: Turn; ended: boolean }>(
       `/api/sessions/${sessionId}/turns`,
       turn,
     ),
+  /** Asks the tutor to wrap up. */
+  finish: (sessionId: string) =>
+    post<{ tutor: Turn }>(`/api/sessions/${sessionId}/finish`, {}),
   english: (sessionId: string, turn: number) =>
     request<{ english: string }>(
       `/api/sessions/${sessionId}/turns/${turn}/english`,
-    ),
-  verdict: (sessionId: string, turn: number) =>
-    request<{ verdict: Verdict | null }>(
-      `/api/sessions/${sessionId}/turns/${turn}/verdict`,
     ),
   readPhoto: (sessionId: string, photo: Blob) => {
     const body = new FormData();

@@ -1,10 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type { Turn, Verdict } from "@/lib/api";
 import { languageName } from "@/lib/languages";
+import type { Problem } from "@/lib/problems";
 import type { Notice, VoiceSession } from "@/voice/voice-session";
 import { CodeSheet } from "./code-sheet";
+import { Countdown } from "./countdown";
+import { EndDialog } from "./end-dialog";
 import { BackIcon, ReplayIcon } from "./icons";
 import { VoiceControls } from "./voice-controls";
 
@@ -31,10 +40,16 @@ const VERDICTS: Partial<Record<Verdict, { label: string; className: string }>> =
 
 export function SessionScreen({
   session,
+  problem,
   onLeave,
+  onAgain,
+  onAnother,
 }: {
   session: VoiceSession;
+  problem: Problem;
   onLeave(): void;
+  onAgain(): void;
+  onAnother(): void;
 }) {
   const state = useSyncExternalStore(
     session.subscribe,
@@ -44,6 +59,7 @@ export function SessionScreen({
   const { phase, turns, caption, notice } = state;
   const heard = languageName(state.heardLanguage) ?? "Another language";
 
+  const [ending, setEnding] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -63,7 +79,7 @@ export function SessionScreen({
           Try again
         </button>
         <button type="button" onClick={onLeave} className="min-h-11 text-soft">
-          Back to languages
+          Back to the problem
         </button>
       </div>
     );
@@ -74,13 +90,13 @@ export function SessionScreen({
       <header className="flex items-center gap-1 px-3 pt-5 pb-2">
         <button
           type="button"
-          onClick={onLeave}
-          aria-label="End and go back to languages"
+          onClick={() => (phase === "ended" ? onLeave() : setEnding(true))}
+          aria-label="End the session"
           className="grid size-11 place-items-center"
         >
           <BackIcon className="size-5.5" />
         </button>
-        <h1 className="grow font-semibold">Your tutor</h1>
+        <h1 className="min-w-0 grow truncate font-semibold">{problem.title}</h1>
         <button
           type="button"
           disabled={phase !== "ready"}
@@ -90,7 +106,11 @@ export function SessionScreen({
           Code
         </button>
       </header>
-      <div className="flex gap-1.5 px-4 pb-1 text-[11px]">
+      <div className="flex flex-wrap gap-1.5 px-4 pb-1 text-[11px]">
+        <span className="rounded-full bg-panel px-2.5 py-1 text-soft">
+          {session.mode === "interview" ? "Mock interview" : "Practice"}
+        </span>
+        {state.endsAt !== undefined && <Countdown until={state.endsAt} />}
         <span className="rounded-full bg-panel px-2.5 py-1 text-soft">
           Hearing: {heard}
         </span>
@@ -116,7 +136,9 @@ export function SessionScreen({
             showEnglish={state.showEnglish}
             speaking={phase === "speaking" && index === turns.length - 1}
             onReplay={
-              phase === "ready" ? () => void session.replay(turn) : undefined
+              phase === "ready" || phase === "ended"
+                ? () => void session.replay(turn)
+                : undefined
             }
           />
         ))}
@@ -143,8 +165,35 @@ export function SessionScreen({
       >
         {notice && NOTICES[notice]}
       </p>
-      <VoiceControls session={session} state={state} />
+      {phase === "ended" ? (
+        <footer className="flex flex-col gap-2.5 border-t border-hairline px-5 pt-4 pb-6">
+          <button
+            type="button"
+            onClick={onAnother}
+            className="min-h-13 rounded-2xl bg-amber font-bold text-ink"
+          >
+            Choose another problem
+          </button>
+          <button
+            type="button"
+            onClick={onAgain}
+            className="min-h-13 rounded-2xl border border-line font-semibold"
+          >
+            Practise this again
+          </button>
+        </footer>
+      ) : (
+        <VoiceControls session={session} state={state} />
+      )}
       {state.codeOpen && <CodeSheet session={session} />}
+      {ending && phase !== "ended" && (
+        <EndDialog
+          canFinish={phase === "ready"}
+          onFinish={() => void session.finish()}
+          onLeave={onLeave}
+          onClose={() => setEnding(false)}
+        />
+      )}
     </>
   );
 }

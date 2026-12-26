@@ -10,6 +10,11 @@
   --color-amber: #f59e0b;
   --color-amber-soft: #fbbf24;
   --color-indigo: #4338ca;
+  /* The light screens */
+  --color-paper: #f3f5fa;
+  --color-hair: #e4e7f0;
+  --color-edge: #d3d8e6;
+  --color-slate: #4a5068;
 
   --animate-wave: wave 1s ease-in-out infinite;
   @keyframes wave {
