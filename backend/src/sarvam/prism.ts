@@ -9,63 +9,163 @@ export const VERDICTS = [
 
 export type Verdict = (typeof VERDICTS)[number];
 
-interface Question {
-  instructions: string;
-  criteria: Record<Verdict, string>;
+export type Wants = 'answer' | 'hint' | 'solution' | 'finish' | 'other';
+
+export interface Attempt {
+  problem: {
+    statement: string;
+    idea: string;
+    complexity: string;
+    mistakes: string[];
+  };
+  /** What the tutor asked. */
+  question: string;
+  /** What the learner said before that, for ideas given in pieces. */
+  earlier: string[];
+  text: string;
+  code?: string;
 }
 
-const IDEA: Question = {
-  instructions:
-    "Judge the learner's message as an answer to the tutor's question about Python or algorithms.",
+export interface Judgement {
+  /** Undefined when Prism isn't sure. */
+  verdict?: Verdict;
+  /** The learner explained an efficient approach in their own words. */
+  idea: boolean;
+  /** The learner gave its time complexity correctly. */
+  complexity: boolean;
+  wants: Wants;
+}
+
+/** Below these, Prism is guessing, and a wrong label is worse than none. */
+const MIN_CONFIDENCE = 0.5;
+/** Ending a session by mistake is worse than asking once more. */
+const MIN_FINISH_CONFIDENCE = 0.7;
+
+const VERDICT = {
+  type: 'choice',
+  instructions: "Judge the learner's last message.",
   criteria: {
     on_track:
-      'The idea is correct and efficient, or it correctly answers the question',
+      "The approach is correct and about as efficient as the expected one, even if it is a different approach, or it correctly answers the tutor's question",
     partly:
-      'The idea works but is inefficient or incomplete, or has a small mistake',
-    off_track: 'The idea is wrong, or the learner is confused',
+      'The approach works but is slower than expected, or is incomplete or vague, or has a small mistake',
+    off_track: 'The approach would give wrong results, or the answer is wrong',
     not_an_answer:
-      'The learner greets, asks a question, asks for help, or talks about something else',
-  },
+      'No approach or answer is given: the learner greets, asks something, asks for help, or talks about something else',
+  } satisfies Record<Verdict, string>,
 };
 
-const CODE: Question = {
-  instructions: "Judge the learner's Python code.",
+const CODE_VERDICT = {
+  type: 'choice',
+  instructions: "Judge the learner's Python code for this problem.",
   criteria: {
     on_track: 'The code gives correct results for every input and is efficient',
     partly: 'The code gives correct results but is slower than it needs to be',
     off_track: 'The code has a bug, a syntax error, or returns wrong results',
     not_an_answer: 'This is not code, or it is unrelated',
+  } satisfies Record<Verdict, string>,
+};
+
+const IDEA = {
+  type: 'noul',
+  instructions:
+    'Does the learner themselves explain an approach that solves the problem correctly and about as efficiently as the expected approach?',
+  criteria: {
+    true: 'The key step is explained in the learner’s own words and the approach is efficient',
+    false:
+      'Only a data structure is named, or the approach is slower, wrong or missing',
   },
 };
 
-/** Below this, Prism is guessing, and a wrong label is worse than none. */
-const MIN_CONFIDENCE = 0.5;
+const COMPLEXITY = {
+  type: 'noul',
+  instructions:
+    'Does the learner correctly state the time complexity of an efficient approach?',
+  criteria: {
+    true: 'The learner says it, for example O(n), linear or one pass, and it is correct',
+    false: 'The learner does not say it, or it is wrong',
+  },
+};
 
-/** Judges answers with Sarvam Prism, which picks an option and never writes. */
+const WANTS = {
+  type: 'choice',
+  instructions: 'What does the learner want in the last message?',
+  criteria: {
+    answer: 'To answer or explain their thinking',
+    hint: 'A hint or some help',
+    solution: 'To be told the full answer',
+    finish: 'To stop or finish the session',
+    other:
+      'Something else, such as a question about the problem or an unrelated topic',
+  } satisfies Record<Wants, string>,
+};
+
+interface Choice<T extends string> {
+  choice: T;
+  confidence: number;
+}
+
+interface Answers {
+  verdict?: Choice<Verdict>;
+  idea?: { noul: number };
+  complexity?: { noul: number };
+  wants?: Choice<Wants>;
+}
+
+/** Judges answers with Sarvam Prism, which picks options and never writes. */
 export class Prism {
   constructor(private readonly options: SarvamOptions) {}
 
-  /** Returns undefined when Prism isn't sure. */
-  async judge(
-    question: string,
-    { text, code }: { text: string; code?: string },
-  ): Promise<Verdict | undefined> {
-    const answer = code ? `Learner's code:\n${code}` : `Learner: ${text}`;
-    const { answers } = await callSarvam<{
-      answers: { verdict?: { choice: Verdict; confidence: number } };
-    }>(this.options, '/v2/systemone', {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: 'sarvam-prism',
-        state: `Tutor: ${question}\n${answer}`,
-        questions: {
-          verdict: { type: 'choice', ...(code ? CODE : IDEA) },
-        },
-      }),
-      timeoutMs: 8_000,
-    });
-    const { verdict } = answers;
+  async judge(attempt: Attempt): Promise<Judgement> {
+    const { code } = attempt;
+    const { answers } = await callSarvam<{ answers: Answers }>(
+      this.options,
+      '/v2/systemone',
+      {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'sarvam-prism',
+          state: describe(attempt),
+          questions: code
+            ? { verdict: CODE_VERDICT }
+            : {
+                verdict: VERDICT,
+                idea: IDEA,
+                complexity: COMPLEXITY,
+                wants: WANTS,
+              },
+        }),
+        // The tutor waits for this, and can carry on without it.
+        timeoutMs: 3_000,
+      },
+    );
+    const { verdict, wants } = answers;
     if (!verdict) throw new SarvamError('/v2/systemone returned no verdict');
-    return verdict.confidence >= MIN_CONFIDENCE ? verdict.choice : undefined;
+    const idea = (answers.idea?.noul ?? 0) > 0.5;
+    const complexity = (answers.complexity?.noul ?? 0) > 0.5;
+    const sure = verdict.confidence >= MIN_CONFIDENCE;
+    return {
+      verdict: sure ? verdict.choice : undefined,
+      idea,
+      complexity,
+      wants:
+        !wants ||
+        (wants.choice === 'finish' && wants.confidence < MIN_FINISH_CONFIDENCE)
+          ? 'answer'
+          : wants.choice,
+    };
   }
+}
+
+function describe({ problem, question, earlier, text, code }: Attempt): string {
+  const lines = [
+    `Problem: ${problem.statement}`,
+    `Expected approach: ${problem.idea}`,
+    `Expected time complexity: ${problem.complexity}`,
+    `Weaker or wrong answers: ${problem.mistakes.join('; ')}`,
+    '',
+  ];
+  if (code) return [...lines, `Learner's code:\n${code}`].join('\n');
+  lines.push(...earlier.map((said) => `Learner, earlier: ${said}`));
+  return [...lines, `Tutor: ${question}`, `Learner: ${text}`].join('\n');
 }

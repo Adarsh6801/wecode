@@ -1,5 +1,7 @@
 import { Schema, type HydratedDocument } from 'mongoose';
 import { VERDICTS, type Verdict } from '../sarvam/prism.js';
+import { MODES, type Mode } from '../problems/problems.js';
+import { MOVES, type Move, type Progress } from './next-move.js';
 import { LANGUAGE_CODES, type LanguageCode } from '../languages/languages.js';
 
 export interface Turn {
@@ -8,22 +10,29 @@ export interface Turn {
   language: LanguageCode;
   /** Code the learner sent with the turn. */
   code?: string;
-  /** How Prism judged a learner's turn. Added after the tutor has replied. */
+  /** How Prism judged a learner's turn. */
   verdict?: Verdict;
+  /** On tutor turns, why the tutor said this. */
+  move?: Move;
   /** English subtitle, added the first time it is asked for. */
   english?: string;
   /** Milliseconds, on tutor turns, to measure against the latency targets. */
-  timings?: { llm: number };
+  timings?: { judge: number; llm: number };
   at: Date;
 }
 
 export interface Session {
   /** A random UUID. Knowing it is what gives access to the session. */
   _id: string;
+  problemSlug: string;
+  mode: Mode;
+  progress: Progress;
   /** The language last used, which follows the learner when they switch. */
   language: LanguageCode;
   turns: Turn[];
   startedAt: Date;
+  /** Set once the tutor has wrapped up. No turns are added after that. */
+  endedAt?: Date;
 }
 
 export type SessionDocument = HydratedDocument<Session>;
@@ -35,9 +44,28 @@ const turnSchema = new Schema<Turn>(
     language: { type: String, enum: LANGUAGE_CODES, required: true },
     code: String,
     verdict: { type: String, enum: VERDICTS },
+    move: { type: String, enum: MOVES },
     english: String,
-    timings: { type: new Schema({ llm: Number }, { _id: false }) },
+    timings: {
+      type: new Schema({ judge: Number, llm: Number }, { _id: false }),
+    },
     at: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
+const progressSchema = new Schema<Progress>(
+  {
+    idea: Boolean,
+    ideaExplained: Boolean,
+    complexity: Boolean,
+    complexityAsks: Number,
+    code: { type: String, enum: ['none', 'tried', 'correct'] },
+    codeAsks: Number,
+    codeTries: Number,
+    misses: Number,
+    hints: Number,
+    solutionAsks: Number,
   },
   { _id: false },
 );
@@ -46,7 +74,11 @@ export const SESSION_MODEL = 'Session';
 
 export const sessionSchema = new Schema<Session>({
   _id: { type: String, required: true },
+  problemSlug: { type: String, required: true },
+  mode: { type: String, enum: MODES, required: true },
+  progress: { type: progressSchema, required: true },
   language: { type: String, enum: LANGUAGE_CODES, required: true },
   turns: { type: [turnSchema], required: true },
   startedAt: { type: Date, required: true },
+  endedAt: Date,
 });

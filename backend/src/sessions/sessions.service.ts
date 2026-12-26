@@ -1,20 +1,33 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import { toSpokenLanguage, type LanguageCode } from '../languages/languages.js';
 import {
-  GREETINGS,
-  toSpokenLanguage,
-  type LanguageCode,
-} from '../languages/languages.js';
+  findProblem,
+  type Mode,
+  type TaughtProblem,
+} from '../problems/problems.js';
 import { SarvamChat } from '../sarvam/chat.js';
-import { Prism, type Verdict } from '../sarvam/prism.js';
+import { Prism, type Judgement, type Verdict } from '../sarvam/prism.js';
 import { Translator } from '../sarvam/translate.js';
 import { Vision } from '../sarvam/vision.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { splitSentences } from '../speech/split-sentences.js';
+import { giveaways } from './giveaways.js';
+import { NEW_PROGRESS, nextMove } from './next-move.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
-import { buildMessages, HISTORY_TURNS } from './tutor-prompt.js';
+import { buildMessages, HISTORY_TURNS, type Lesson } from './tutor-prompt.js';
+
+export const INTERVIEW_SECONDS = 15 * 60;
+
+/** Earlier answers shown to Prism, for ideas given in pieces. */
+const EARLIER_ANSWERS = 2;
 
 export interface TurnView {
   /** The turn's place in the session, for its English and verdict. */
@@ -23,12 +36,17 @@ export interface TurnView {
   text: string;
   language: LanguageCode;
   code?: string;
+  /** Left out in interviews, where it would be a hint. */
+  verdict?: Verdict;
   /** Paths to the spoken reply, a sentence each, to play in order. */
   audio: string[];
 }
 
 @Injectable()
 export class SessionsService {
+  private readonly logger = new Logger(SessionsService.name);
+  private readonly openings = new Map<string, Promise<string>>();
+
   constructor(
     @InjectModel(SESSION_MODEL) private readonly sessions: Model<Session>,
     private readonly chat: SarvamChat,
@@ -38,22 +56,38 @@ export class SessionsService {
     private readonly vision: Vision,
   ) {}
 
-  async create(language: LanguageCode) {
-    const greeting: Turn = {
+  async create({
+    problemSlug,
+    mode,
+    language,
+  }: {
+    problemSlug: string;
+    mode: Mode;
+    language: LanguageCode;
+  }) {
+    const problem = findProblem(problemSlug);
+    if (!problem) throw new NotFoundException();
+    const id = randomUUID();
+    const opening: Turn = {
       role: 'tutor',
-      text: GREETINGS[language],
+      text: await this.opening(problem, mode, language, id),
       language,
+      move: 'open',
       at: new Date(),
     };
-    const session = await this.sessions.create({
-      _id: randomUUID(),
+    await this.sessions.create({
+      _id: id,
+      problemSlug,
+      mode,
       language,
-      turns: [greeting],
+      progress: NEW_PROGRESS,
+      turns: [opening],
       startedAt: new Date(),
     });
     return {
-      sessionId: session._id,
-      tutor: this.view(session._id, 0, greeting),
+      sessionId: id,
+      tutor: this.view(id, 0, opening, mode),
+      secondsLeft: mode === 'interview' ? INTERVIEW_SECONDS : undefined,
     };
   }
 
@@ -64,51 +98,97 @@ export class SessionsService {
   /** Answers what the learner said, in the language they said it in. */
   async addTurn(
     id: string,
-    {
-      text,
-      language: heard,
-      code,
-    }: { text: string; language?: string; code?: string },
+    said: { text: string; language?: string; code?: string },
   ) {
-    const session = await this.find(id);
-    const language = toSpokenLanguage(heard) ?? session.language;
+    const session = await this.findOpen(id);
+    const { mode } = session;
+    const problem = this.problemOf(session);
+    const language = toSpokenLanguage(said.language) ?? session.language;
     const learner: Turn = {
       role: 'learner',
-      text,
+      text: said.text,
       language,
-      code,
+      code: said.code,
       at: new Date(),
     };
 
-    const history = await this.withEnglish(session, language);
-    const startedAt = performance.now();
-    const reply = await this.chat.reply(
-      buildMessages([...history, learner], language),
+    let startedAt = performance.now();
+    const [judgement, history] = await Promise.all([
+      this.judge(problem, session.turns, learner),
+      this.withEnglish(session, language),
+    ]);
+    const judge = Math.round(performance.now() - startedAt);
+    const { move, progress } = nextMove(session.progress, {
+      mode,
+      judgement,
+      sentCode: said.code !== undefined,
+      timeUp: timeUp(session),
+    });
+    learner.verdict = labelFor(
+      judgement,
+      session.progress.idea || said.code !== undefined,
+    );
+
+    startedAt = performance.now();
+    const text = await this.say(
+      {
+        problem,
+        mode,
+        move,
+        progress,
+        language,
+        turns: [...history, learner],
+      },
       id,
     );
-    const timings = { llm: Math.round(performance.now() - startedAt) };
+    const timings = { judge, llm: Math.round(performance.now() - startedAt) };
     const tutor: Turn = {
       role: 'tutor',
-      text: reply,
+      text,
       language,
+      move,
       timings,
       at: new Date(),
     };
 
     // Both turns are saved together, so a failed reply leaves no half turn.
-    const updated = await this.sessions
-      .findByIdAndUpdate(
-        id,
-        { $push: { turns: { $each: [learner, tutor] } }, $set: { language } },
-        { returnDocument: 'after', projection: { turns: 1 } },
-      )
-      .lean();
-    if (!updated) throw new NotFoundException();
+    const count = await this.save(id, [learner, tutor], {
+      language,
+      progress,
+      ...(move === 'wrap_up' && { endedAt: new Date() }),
+    });
     return {
-      learner: this.view(id, updated.turns.length - 2, learner),
-      tutor: this.view(id, updated.turns.length - 1, tutor),
+      learner: this.view(id, count - 2, learner, mode),
+      tutor: this.view(id, count - 1, tutor, mode),
+      ended: move === 'wrap_up',
       timings,
     };
+  }
+
+  /** Wraps up when the learner taps End or the interview clock runs out. */
+  async finish(id: string) {
+    const session = await this.findOpen(id);
+    const { mode, language, progress } = session;
+    const text = await this.say(
+      {
+        problem: this.problemOf(session),
+        mode,
+        move: 'wrap_up',
+        progress,
+        language,
+        turns: await this.withEnglish(session, language),
+      },
+      id,
+    );
+    const tutor: Turn = {
+      role: 'tutor',
+      text,
+      language,
+      move: 'wrap_up',
+      at: new Date(),
+    };
+    const count = await this.save(id, [tutor], { endedAt: new Date() });
+    return { tutor: this.view(id, count - 1, tutor, mode), ended: true };
   }
 
   /** Only speaks what the tutor said, so this can't be used as a free TTS. */
@@ -130,25 +210,128 @@ export class SessionsService {
     return english;
   }
 
-  /**
-   * How well a learner's turn answered the tutor. Asked for after the reply,
-   * so judging never slows it down; the next reply takes it into account.
-   */
-  async verdict(id: string, index: number): Promise<Verdict | undefined> {
-    const session = await this.find(id);
-    const turn = session.turns[index];
-    if (turn?.role !== 'learner') throw new NotFoundException();
-    if (turn.verdict) return turn.verdict;
-    const question = session.turns[index - 1]?.text ?? '';
-    const verdict = await this.prism.judge(question, turn);
-    if (verdict) await this.annotate(id, index, { verdict });
-    return verdict;
-  }
-
   /** Reads code from a photo. The photo itself is not saved. */
   async readPhoto(id: string, photo: Buffer, type: 'image/jpeg' | 'image/png') {
     await this.find(id);
     return this.vision.readCode(photo, type);
+  }
+
+  /**
+   * The opening depends on nothing the learner did, so it is written once for
+   * each problem, language and mode, and then starts at once.
+   */
+  private opening(
+    problem: TaughtProblem,
+    mode: Mode,
+    language: LanguageCode,
+    sessionId: string,
+  ): Promise<string> {
+    const key = `${problem.slug}:${mode}:${language}`;
+    let opening = this.openings.get(key);
+    if (!opening) {
+      opening = this.say(
+        {
+          problem,
+          mode,
+          move: 'open',
+          progress: NEW_PROGRESS,
+          language,
+          turns: [],
+        },
+        sessionId,
+      );
+      opening.catch(() => this.openings.delete(key));
+      this.openings.set(key, opening);
+    }
+    return opening;
+  }
+
+  /** Puts a move into words, and never gives the approach away too early. */
+  private async say(lesson: Lesson, sessionId: string): Promise<string> {
+    const { problem, move, progress, turns, language } = lesson;
+    const messages = buildMessages(lesson);
+    const learnerSaid = turns
+      .filter(({ role }) => role === 'learner')
+      .map(({ text }) => text);
+    const leaks = (reply: string) =>
+      giveaways(reply, {
+        problem,
+        move,
+        hasIdea: progress.idea,
+        learnerSaid,
+      });
+
+    const reply = await this.chat.reply(messages, sessionId);
+    const leaked = leaks(reply);
+    if (leaked.length === 0) return reply;
+
+    messages[0].content += `\nYour reply must not contain any of these words: ${leaked.join(', ')}. The learner has to find that themselves.`;
+    const second = await this.chat.reply(messages, sessionId);
+    if (leaks(second).length === 0) return second;
+
+    this.logger.warn(`${problem.slug} ${move} gave the approach away twice`);
+    const { statement, question, hint, bigHint } = problem.notes;
+    const written =
+      move === 'open'
+        ? `${statement} How would you start?`
+        : move === 'hint'
+          ? hint
+          : move === 'big_hint'
+            ? bigHint
+            : question;
+    return this.translator.translate(written, 'en-IN', language);
+  }
+
+  /** Undefined when Prism fails, which must not stop the lesson. */
+  private judge(
+    { notes }: TaughtProblem,
+    turns: Turn[],
+    { text, code }: Turn,
+  ): Promise<Judgement | undefined> {
+    return this.prism
+      .judge({
+        problem: notes,
+        question: turns.at(-1)?.text ?? '',
+        earlier: turns
+          .filter(({ role, code: sent }) => role === 'learner' && !sent)
+          .slice(-EARLIER_ANSWERS)
+          .map((turn) => turn.text),
+        text,
+        code,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Not judged: ${String(error)}`);
+        return undefined;
+      });
+  }
+
+  private problemOf({ problemSlug }: Session): TaughtProblem {
+    const problem = findProblem(problemSlug);
+    if (!problem) throw new NotFoundException();
+    return problem;
+  }
+
+  /** Adds turns to a session that is still open, and returns how many it has. */
+  private async save(
+    id: string,
+    turns: Turn[],
+    changes: Partial<Session>,
+  ): Promise<number> {
+    const updated = await this.sessions
+      .findOneAndUpdate(
+        { _id: id, endedAt: { $exists: false } },
+        { $push: { turns: { $each: turns } }, $set: changes },
+        { returnDocument: 'after', projection: { turns: 1 } },
+      )
+      .lean();
+    if (!updated) throw new ConflictException({ code: 'session_ended' });
+    return updated.turns.length;
+  }
+
+  private async findOpen(id: string): Promise<Session> {
+    const session = await this.find(id);
+    if (session.endedAt) throw new ConflictException({ code: 'session_ended' });
+    return session;
   }
 
   /**
@@ -172,7 +355,7 @@ export class SessionsService {
   private async annotate(
     id: string,
     index: number,
-    fields: Pick<Turn, 'english' | 'verdict'>,
+    fields: Pick<Turn, 'english'>,
   ): Promise<void> {
     const changes = Object.entries(fields).map(([field, value]) => [
       `turns.${index}.${field}`,
@@ -196,14 +379,34 @@ export class SessionsService {
     return session;
   }
 
-  private view(id: string, index: number, turn: Turn): TurnView {
+  private view(id: string, index: number, turn: Turn, mode: Mode): TurnView {
     const { role, text, language, code } = turn;
+    const verdict = mode === 'practice' ? turn.verdict : undefined;
     const audio =
       role === 'tutor'
         ? splitSentences(text).map(
             (_, part) => `/api/sessions/${id}/turns/${index}/audio/${part}`,
           )
         : [];
-    return { index, role, text, language, code, audio };
+    return { index, role, text, language, code, verdict, audio };
   }
+}
+
+function timeUp({ mode, startedAt }: Session): boolean {
+  const seconds = (Date.now() - startedAt.getTime()) / 1000;
+  return mode === 'interview' && seconds >= INTERVIEW_SECONDS;
+}
+
+/**
+ * The label shown on an answer. Naming the right data structure isn't the whole
+ * approach yet, so until the learner has explained it, that is "partly".
+ */
+function labelFor(
+  judgement: Judgement | undefined,
+  pastIdea: boolean,
+): Verdict | undefined {
+  if (!judgement) return undefined;
+  const { verdict, idea, complexity } = judgement;
+  const explained = pastIdea || idea || complexity;
+  return verdict === 'on_track' && !explained ? 'partly' : verdict;
 }

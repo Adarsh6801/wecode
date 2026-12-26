@@ -42,7 +42,8 @@ describe('voice sessions (e2e)', () => {
 
   beforeEach(() => {
     fake.fail = {};
-    fake.verdict = { choice: 'partly', confidence: 0.7 };
+    fake.judgement = { verdict: 'partly' };
+    fake.replies = [];
     fake.requests = [];
   });
 
@@ -55,14 +56,15 @@ describe('voice sessions (e2e)', () => {
 
   const api = () => request(app.getHttpServer());
 
-  async function createSession(language = 'ta-IN') {
+  async function createSession(language = 'ta-IN', mode = 'practice') {
     const { body } = await api()
       .post('/api/sessions')
-      .send({ language })
+      .send({ problemSlug: 'two-sum', mode, language })
       .expect(201);
     return body as {
       sessionId: string;
       tutor: { text: string; audio: string[] };
+      secondsLeft?: number;
     };
   }
 
@@ -74,9 +76,9 @@ describe('voice sessions (e2e)', () => {
     );
   }
 
-  it('greets the learner in their language, with audio', async () => {
+  it('opens the problem out loud', async () => {
     const { tutor } = await createSession();
-    expect(tutor.text).toContain('வணக்கம்');
+    expect(tutor.text).toBe(REPLY);
     const audio = await api().get(tutor.audio[0]).expect(200);
     expect(audio.headers['content-type']).toBe('audio/mpeg');
     const speech = JSON.parse(fake.requests.at(-1)!.body) as object;
@@ -147,39 +149,131 @@ describe('voice sessions (e2e)', () => {
     expect(body.tutor.audio[0]).toContain('/turns/2/');
   });
 
-  it('judges answers and helps more once the learner is stuck', async () => {
-    const { sessionId } = await createSession();
-    const say = (text: string) =>
-      api().post(`/api/sessions/${sessionId}/turns`).send({ text }).expect(200);
-    const systemPrompt = () => {
-      const chat = fake.requests.findLast(
-        ({ path }) => path === '/v2/chat/completions',
-      )!;
-      return (JSON.parse(chat.body) as { messages: { content: string }[] })
-        .messages[0].content;
-    };
-    for (const text of ['first try', 'second try']) {
-      const { body } = await say(text);
-      expect(systemPrompt()).not.toContain('missed twice');
+  const say = async (sessionId: string, body: object) =>
+    (
       await api()
-        .get(`/api/sessions/${sessionId}/turns/${body.learner.index}/verdict`)
-        .expect(200, { verdict: 'partly' });
-    }
-    await say('third try');
-    expect(systemPrompt()).toContain('missed twice');
+        .post(`/api/sessions/${sessionId}/turns`)
+        .send({ text: 'my idea', ...body })
+        .expect(200)
+    ).body;
+  const lastPrompt = () => {
+    const chat = fake.requests.findLast(
+      ({ path }) => path === '/v2/chat/completions',
+    )!;
+    return (JSON.parse(chat.body) as { messages: { content: string }[] })
+      .messages[0].content;
+  };
+
+  it('lists all 141 problems without their answers', async () => {
+    const { body } = await api().get('/api/problems').expect(200);
+    expect(body.problems).toHaveLength(141);
+    expect(
+      body.problems.filter(({ ready }: { ready: boolean }) => ready),
+    ).toHaveLength(6);
+    const { text } = await api().get('/api/problems/two-sum').expect(200);
+    expect(text).toContain('add up to the target');
+    expect(text).not.toContain('hashmap');
+    await api().get('/api/problems/nope').expect(404);
+    await api()
+      .post('/api/sessions')
+      .send({ problemSlug: '3sum', mode: 'practice', language: 'ta-IN' })
+      .expect(404);
   });
 
-  it('gives no verdict when Prism is unsure', async () => {
-    fake.verdict = { choice: 'off_track', confidence: 0.4 };
+  it('teaches a whole lesson, from first idea to wrap-up', async () => {
     const { sessionId } = await createSession();
+    const first = await say(sessionId, {});
+    expect(first.learner.verdict).toBe('partly');
+    expect(lastPrompt()).toContain('million numbers');
+    // The tutor model isn't told the approach while the learner looks for it.
+    expect(lastPrompt()).not.toContain('hashmap');
+
+    await say(sessionId, {});
+    expect(lastPrompt()).toContain('which other number you need');
+
+    fake.judgement = { verdict: 'on_track', idea: true };
+    const found = await say(sessionId, {});
+    expect(found.learner.verdict).toBe('on_track');
+    expect(lastPrompt()).toContain('time complexity');
+
+    fake.judgement = { verdict: 'on_track', complexity: true };
+    await say(sessionId, {});
+    expect(lastPrompt()).toContain('Code button');
+
+    fake.judgement = { verdict: 'off_track' };
+    const buggy = await say(sessionId, { code: CODE });
+    expect(buggy).toMatchObject({ ended: false });
+    expect(lastPrompt()).toContain('without fixing it');
+
+    fake.judgement = { verdict: 'on_track' };
+    const done = await say(sessionId, { code: CODE });
+    expect(done.ended).toBe(true);
+    expect(lastPrompt()).toContain('wrote correct code');
+    expect(lastPrompt()).toContain('without hints');
+
     await api()
       .post(`/api/sessions/${sessionId}/turns`)
-      .send({ text: 'hmm' })
-      .expect(200);
-    await api()
-      .get(`/api/sessions/${sessionId}/turns/1/verdict`)
-      .expect(200, { verdict: null });
-    await api().get(`/api/sessions/${sessionId}/turns/0/verdict`).expect(404);
+      .send({ text: 'more' })
+      .expect(409, { code: 'session_ended' });
+  });
+
+  it('calls a data structure alone partly right', async () => {
+    fake.judgement = { verdict: 'on_track', idea: false };
+    const { sessionId } = await createSession();
+    expect((await say(sessionId, {})).learner.verdict).toBe('partly');
+  });
+
+  it('never gives the approach away early', async () => {
+    const { sessionId } = await createSession();
+    fake.replies = ['Use a HashMap!', 'What do you repeat?'];
+    expect((await say(sessionId, {})).tutor.text).toBe('What do you repeat?');
+    expect(lastPrompt()).toContain('must not contain any of these words: hash');
+
+    fake.replies = ['Use a hashmap!', 'A dictionary!'];
+    expect((await say(sessionId, {})).tutor.text).toBe(ENGLISH);
+
+    fake.replies = ['Yes, a hashmap fits.'];
+    const own = await say(sessionId, { text: 'maybe a hashmap' });
+    expect(own.tutor.text).toBe('Yes, a hashmap fits.');
+  });
+
+  it('gives no hints or labels in an interview, and keeps time', async () => {
+    const { sessionId, secondsLeft } = await createSession(
+      'ta-IN',
+      'interview',
+    );
+    expect(secondsLeft).toBe(900);
+    const turn = await say(sessionId, {});
+    expect(turn.learner.verdict).toBeUndefined();
+    expect(lastPrompt()).toContain('do not help');
+    fake.judgement = { verdict: 'not_an_answer', wants: 'hint' };
+    await say(sessionId, {});
+    expect(lastPrompt()).toContain('no hints in an interview');
+
+    await app
+      .get<Connection>(getConnectionToken())
+      .collection<{ _id: string }>('sessions')
+      .updateOne(
+        { _id: sessionId },
+        { $set: { startedAt: new Date(Date.now() - 16 * 60_000) } },
+      );
+    expect((await say(sessionId, {})).ended).toBe(true);
+  });
+
+  it('finishes when asked, once', async () => {
+    const { sessionId } = await createSession();
+    const finish = () => api().post(`/api/sessions/${sessionId}/finish`);
+    const { body } = await finish().expect(200);
+    expect(body).toMatchObject({ ended: true, tutor: { index: 1 } });
+    await finish().expect(409);
+  });
+
+  it('carries on when Prism fails', async () => {
+    fake.fail.judge = 500;
+    const { sessionId } = await createSession();
+    const { learner, tutor } = await say(sessionId, {});
+    expect(learner.verdict).toBeUndefined();
+    expect(tutor.text).toBe(REPLY);
   });
 
   it('translates a turn once and keeps it', async () => {

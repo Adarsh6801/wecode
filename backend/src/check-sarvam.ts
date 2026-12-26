@@ -1,7 +1,7 @@
 /**
  * Checks the key and every Sarvam product against the real API: speaks a mixed
- * Tamil and English sentence, listens to it live, asks the tutor to reply, then
- * judges, translates and reads a code photo. Costs very little credit. Run it with `npm run check:sarvam`.
+ * Tamil and English sentence, listens to it live, judges it, asks the tutor to
+ * reply, then translates and reads a code photo. Costs very little credit. Run it with `npm run check:sarvam`.
  */
 import { readFile } from 'node:fs/promises';
 import { validateEnv } from './config/env.js';
@@ -12,6 +12,8 @@ import { Prism } from './sarvam/prism.js';
 import { Saaras } from './sarvam/saaras.js';
 import { Translator } from './sarvam/translate.js';
 import { Vision } from './sarvam/vision.js';
+import { findProblem } from './problems/problems.js';
+import { NEW_PROGRESS, nextMove } from './sessions/next-move.js';
 import { buildMessages } from './sessions/tutor-prompt.js';
 import { LANGUAGE_CODES } from './languages/languages.js';
 
@@ -80,22 +82,40 @@ if (partials === 0) {
   process.exitCode = 1;
 }
 
+const problem = findProblem('two-sum')!;
+const learner = {
+  role: 'learner' as const,
+  text: heard.text || SENTENCE,
+  language: 'ta-IN' as const,
+};
+start = performance.now();
+const judgement = await new Prism(options).judge({
+  problem: problem.notes,
+  question: 'How would you start?',
+  earlier: [],
+  text: learner.text,
+});
+console.log(`Sarvam Prism: ${JSON.stringify(judgement)} (${since(start)})`);
+
+const { move, progress } = nextMove(NEW_PROGRESS, {
+  mode: 'practice',
+  judgement,
+  sentCode: false,
+  timeUp: false,
+});
 start = performance.now();
 const reply = await new SarvamChat(options).reply(
-  buildMessages(
-    [{ role: 'learner', text: heard.text || SENTENCE, language: 'ta-IN' }],
-    'ta-IN',
-  ),
+  buildMessages({
+    problem,
+    mode: 'practice',
+    move,
+    progress,
+    language: 'ta-IN',
+    turns: [learner],
+  }),
   'check-sarvam',
 );
-console.log(`Sarvam 105B: "${reply}" (${since(start)})`);
-
-start = performance.now();
-const verdict = await new Prism(options).judge(
-  'Find two numbers in a list that add up to the target. What is your idea?',
-  { text: SENTENCE },
-);
-console.log(`Sarvam Prism: ${verdict ?? 'unsure'} (${since(start)})`);
+console.log(`Sarvam 105B, ${move}: "${reply}" (${since(start)})`);
 
 start = performance.now();
 const english = await new Translator(options).toEnglish(SENTENCE, 'ta-IN');

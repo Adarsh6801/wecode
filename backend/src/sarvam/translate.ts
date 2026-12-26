@@ -8,8 +8,17 @@ import { callSarvam, type SarvamOptions } from './http.js';
 export class Translator {
   constructor(private readonly options: SarvamOptions) {}
 
+  toEnglish(text: string, from: LanguageCode): Promise<string> {
+    return this.translate(text, from, 'en-IN');
+  }
+
   /** Accepts up to 2,000 characters. */
-  async toEnglish(text: string, from: LanguageCode): Promise<string> {
+  async translate(
+    text: string,
+    from: LanguageCode,
+    to: LanguageCode,
+  ): Promise<string> {
+    if (from === to) return text;
     const result = await callSarvam<{ translated_text: string }>(
       this.options,
       '/translate',
@@ -18,7 +27,7 @@ export class Translator {
         body: JSON.stringify({
           input: text,
           source_language_code: from,
-          target_language_code: 'en-IN',
+          target_language_code: to,
           model: 'sarvam-translate:v1',
         }),
         timeoutMs: 10_000,

@@ -19,10 +19,15 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { LANGUAGE_CODES } from '../languages/languages.js';
+import { MODES } from '../problems/problems.js';
 import { SarvamErrorFilter } from '../sarvam/sarvam-error.filter.js';
 import { SessionsService } from './sessions.service.js';
 
-const createSession = z.object({ language: z.enum(LANGUAGE_CODES) });
+const createSession = z.object({
+  problemSlug: z.string().max(100),
+  mode: z.enum(MODES),
+  language: z.enum(LANGUAGE_CODES),
+});
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -41,7 +46,7 @@ export class SessionsController {
 
   @Post()
   create(@Body({ schema: createSession }) body: z.infer<typeof createSession>) {
-    return this.sessions.create(body.language);
+    return this.sessions.create(body);
   }
 
   @Post(':id/turns')
@@ -61,12 +66,10 @@ export class SessionsController {
     return { english: await this.sessions.english(id, turn) };
   }
 
-  @Get(':id/turns/:turn/verdict')
-  async verdict(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('turn', ParseIntPipe) turn: number,
-  ) {
-    return { verdict: (await this.sessions.verdict(id, turn)) ?? null };
+  @Post(':id/finish')
+  @HttpCode(200)
+  finish(@Param('id', ParseUUIDPipe) id: string) {
+    return this.sessions.finish(id);
   }
 
   @Post(':id/photo')

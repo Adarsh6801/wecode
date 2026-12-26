@@ -31,18 +31,3 @@ export function toSpokenLanguage(
   const normalised = code === 'or-IN' ? 'od-IN' : code;
   return LANGUAGE_CODES.find((known) => known === normalised);
 }
-
-/** Fixed greetings, so the first thing a learner hears needs no model call. */
-export const GREETINGS: Record<LanguageCode, string> = {
-  'ta-IN': 'வணக்கம்! நான் உங்க WeCode tutor. இன்னைக்கு என்ன practice பண்ணலாம்?',
-  'ml-IN': 'നമസ്കാരം! ഞാൻ നിങ്ങളുടെ WeCode tutor. ഇന്ന് എന്ത് practice ചെയ്യാം?',
-  'hi-IN': 'नमस्ते! मैं आपकी WeCode tutor हूँ। आज क्या practice करें?',
-  'te-IN': 'నమస్కారం! నేను మీ WeCode tutor. ఈరోజు ఏం practice చేద్దాం?',
-  'kn-IN': 'ನಮಸ್ಕಾರ! ನಾನು ನಿಮ್ಮ WeCode tutor. ಇವತ್ತು ಏನು practice ಮಾಡೋಣ?',
-  'bn-IN': 'নমস্কার! আমি আপনার WeCode tutor. আজ কী practice করবেন?',
-  'mr-IN': 'नमस्कार! मी तुमची WeCode tutor. आज काय practice करूया?',
-  'gu-IN': 'નમસ્તે! હું તમારી WeCode tutor છું. આજે શું practice કરીએ?',
-  'pa-IN': 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਤੁਹਾਡਾ WeCode tutor ਹਾਂ। ਅੱਜ ਕੀ practice ਕਰੀਏ?',
-  'od-IN': 'ନମସ୍କାର! ମୁଁ ଆପଣଙ୍କ WeCode tutor। ଆଜି କଣ practice କରିବା?',
-  'en-IN': 'Hi! I am your WeCode tutor. What shall we practise today?',
-};

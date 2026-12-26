@@ -28,9 +28,18 @@ export interface FakeSarvam {
     realtime?: 'refuse' | 'silent' | 'drop';
     chat?: number;
     speech?: number;
+    judge?: number;
   };
+  /** What the tutor says next, before going back to REPLY. */
+  replies: string[];
   /** What Prism answers. */
-  verdict: { choice: string; confidence: number };
+  judgement: {
+    verdict: string;
+    confidence?: number;
+    idea?: boolean;
+    complexity?: boolean;
+    wants?: string;
+  };
   close(): Promise<void>;
 }
 
@@ -40,7 +49,8 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
     requests: [],
     audioBytes: 0,
     fail: {},
-    verdict: { choice: 'partly', confidence: 0.7 },
+    replies: [],
+    judgement: { verdict: 'partly' },
     close: () =>
       new Promise((resolve) => {
         for (const client of sockets.clients) client.terminate();
@@ -78,7 +88,10 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
               {
                 index: 0,
                 finish_reason: 'stop',
-                message: { role: 'assistant', content: REPLY },
+                message: {
+                  role: 'assistant',
+                  content: fake.replies.shift() ?? REPLY,
+                },
               },
             ],
           });
@@ -92,9 +105,18 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
             audios: [tone().toString('base64')],
           });
       } else if (path === '/v2/systemone') {
-        send(200, {
-          answers: { verdict: { type: 'choice', ...fake.verdict } },
-        });
+        const { verdict, confidence, idea, complexity, wants } = fake.judgement;
+        if (fake.fail.judge) send(fake.fail.judge, { error: {} });
+        else {
+          send(200, {
+            answers: {
+              verdict: { choice: verdict, confidence: confidence ?? 0.9 },
+              idea: { noul: idea ? 0.9 : 0.1 },
+              complexity: { noul: complexity ? 0.9 : 0.1 },
+              wants: { choice: wants ?? 'answer', confidence: 0.9 },
+            },
+          });
+        }
       } else if (path === '/translate') {
         send(200, { translated_text: ENGLISH, source_language_code: 'ta-IN' });
       } else if (path === '/doc-ai/v1/job/parse') {
