@@ -94,7 +94,8 @@ const WANTS = {
     answer: 'To answer or explain their thinking',
     hint: 'A hint or some help',
     solution: 'To be told the full answer',
-    finish: 'To stop or finish the session',
+    finish:
+      'To stop learning and leave now, in any language, such as "enough", "let us stop", "മതി", "மதி", "போதும்" or "बस"',
     other:
       'Something else, such as a question about the problem or an unrelated topic',
   } satisfies Record<Wants, string>,

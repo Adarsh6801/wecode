@@ -1,6 +1,7 @@
 import { Schema, type HydratedDocument } from 'mongoose';
 import { VERDICTS, type Verdict } from '../sarvam/prism.js';
 import { MODES, type Mode } from '../problems/problems.js';
+import type { Board } from './board.js';
 import { MOVES, type Move, type Progress } from './next-move.js';
 import { LANGUAGE_CODES, type LanguageCode } from '../languages/languages.js';
 
@@ -30,6 +31,8 @@ export interface Session {
   /** The language last used, which follows the learner when they switch. */
   language: LanguageCode;
   turns: Turn[];
+  /** The array on the learner's screen. */
+  board?: Board | null;
   startedAt: Date;
   /** Set once the tutor has wrapped up. No turns are added after that. */
   endedAt?: Date;
@@ -70,6 +73,19 @@ const progressSchema = new Schema<Progress>(
   { _id: false },
 );
 
+const boardSchema = new Schema<Board>(
+  {
+    name: String,
+    cells: [
+      new Schema({ id: Number, value: String }, { _id: false, id: false }),
+    ],
+    hidden: Number,
+    pointers: [new Schema({ name: String, index: Number }, { _id: false })],
+    marked: [Number],
+  },
+  { _id: false },
+);
+
 export const SESSION_MODEL = 'Session';
 
 export const sessionSchema = new Schema<Session>({
@@ -79,6 +95,7 @@ export const sessionSchema = new Schema<Session>({
   progress: { type: progressSchema, required: true },
   language: { type: String, enum: LANGUAGE_CODES, required: true },
   turns: { type: [turnSchema], required: true },
+  board: { type: boardSchema, default: null },
   startedAt: { type: Date, required: true },
   endedAt: Date,
 });

@@ -33,6 +33,8 @@ export interface FakeSarvam {
   };
   /** What the tutor says next, before going back to REPLY. */
   replies: string[];
+  /** The whiteboard commands 105B hears next, before hearing none. */
+  boards: { actions: object[]; only_commands: boolean }[];
   /** What Prism answers. */
   judgement: {
     verdict: string;
@@ -51,6 +53,7 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
     audioBytes: 0,
     fail: {},
     replies: [],
+    boards: [],
     judgement: { verdict: 'partly' },
     close: () =>
       new Promise((resolve) => {
@@ -81,22 +84,21 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
           language_code: 'ta-IN',
         });
       } else if (path === '/v2/chat/completions') {
-        if (fake.fail.chat)
-          send(fake.fail.chat, { error: { message: 'fake' } });
-        else {
+        const { body } = fake.requests.at(-1)!;
+        const answer = (content: string) =>
           send(200, {
-            choices: [
-              {
-                index: 0,
-                finish_reason: 'stop',
-                message: {
-                  role: 'assistant',
-                  content: fake.replies.shift() ?? REPLY,
-                },
-              },
-            ],
+            choices: [{ message: { role: 'assistant', content } }],
           });
-        }
+        if (body.includes('"name":"whiteboard"')) {
+          fake.requests.pop(); // so tests see the tutor's own requests
+          answer(
+            JSON.stringify(
+              fake.boards.shift() ?? { actions: [], only_commands: false },
+            ),
+          );
+        } else if (fake.fail.chat)
+          send(fake.fail.chat, { error: { message: 'fake' } });
+        else answer(fake.replies.shift() ?? REPLY);
       } else if (path === '/text-to-speech') {
         if (fake.fail.speech)
           send(fake.fail.speech, { error: { message: 'fake' } });

@@ -44,6 +44,7 @@ describe('voice sessions (e2e)', () => {
     fake.fail = {};
     fake.judgement = { verdict: 'partly' };
     fake.replies = [];
+    fake.boards = [];
     fake.requests = [];
   });
 
@@ -197,6 +198,38 @@ describe('voice sessions (e2e)', () => {
       .post('/api/sessions')
       .send({ problemSlug: 'nope', mode: 'practice', language: 'ta-IN' })
       .expect(404);
+  });
+
+  it('draws the array the learner says, without judging it', async () => {
+    const { sessionId } = await createSession();
+    const turn = (text: string) =>
+      api()
+        .post(`/api/sessions/${sessionId}/turns`)
+        .send({ text, language: 'ta-IN' })
+        .expect(200);
+    const action = { name: null, values: null, indexes: null };
+    fake.boards = [
+      {
+        actions: [{ ...action, do: 'show_array', values: ['3', '2', '4'] }],
+        only_commands: true,
+      },
+      {
+        actions: [{ ...action, do: 'move_pointer', name: 'i', indexes: [1] }],
+        only_commands: false,
+      },
+    ];
+    const shown = (await turn('nums 3, 2, 4')).body;
+    expect(shown.board.cells).toHaveLength(3);
+    expect(shown.learner.verdict).toBeUndefined();
+    expect(lastPrompt()).toContain('nums = [3, 2, 4] is on the screen');
+
+    const moved = (await turn('i at 1, then two loops')).body;
+    expect(moved.board.pointers).toEqual([{ name: 'i', index: 1 }]);
+    expect(moved.learner.verdict).toBe('partly');
+    // The first command wasn't a miss, so this is still the first question.
+    expect(lastPrompt()).toContain('million numbers');
+    expect(lastPrompt()).toContain('i at 1');
+    expect((await turn('two loops')).body.board.pointers).toHaveLength(1);
   });
 
   it('teaches a whole lesson, from first idea to wrap-up', async () => {

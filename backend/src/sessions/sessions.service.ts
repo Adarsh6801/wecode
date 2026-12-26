@@ -13,12 +13,14 @@ import {
   type Mode,
   type TaughtProblem,
 } from '../problems/problems.js';
+import { BoardReader, type BoardReading } from '../sarvam/board-reader.js';
 import { SarvamChat } from '../sarvam/chat.js';
 import { Prism, type Judgement, type Verdict } from '../sarvam/prism.js';
 import { Translator } from '../sarvam/translate.js';
 import { Vision } from '../sarvam/vision.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { splitSentences } from '../speech/split-sentences.js';
+import { applyActions, describe } from './board.js';
 import { giveaways } from './giveaways.js';
 import { NEW_PROGRESS, nextMove } from './next-move.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
@@ -54,6 +56,7 @@ export class SessionsService {
     private readonly prism: Prism,
     private readonly translator: Translator,
     private readonly vision: Vision,
+    private readonly boardReader: BoardReader,
   ) {}
 
   async create({
@@ -113,21 +116,31 @@ export class SessionsService {
     };
 
     let startedAt = performance.now();
-    const [judgement, history] = await Promise.all([
+    const [judgement, reading, history] = await Promise.all([
       this.judge(problem, session.turns, learner),
+      this.readBoard(session, problem, learner),
       this.withEnglish(session, language),
     ]);
     const judge = Math.round(performance.now() - startedAt);
-    const { move, progress } = nextMove(session.progress, {
-      mode,
-      judgement,
-      sentCode: said.code !== undefined,
-      timeUp: timeUp(session),
-    });
-    learner.verdict = labelFor(
-      judgement,
-      session.progress.idea || said.code !== undefined,
+    // Someone who wants to stop isn't talking about the whiteboard.
+    const { board, facts } = applyActions(
+      session.board ?? undefined,
+      judgement?.wants === 'finish' ? [] : reading.actions,
     );
+    // Moving a pointer is neither an answer to judge nor a step forward.
+    const onlyBoard =
+      reading.onlyCommands && facts.length > 0 && !timeUp(session);
+    const { move, progress } = onlyBoard
+      ? { move: 'board' as const, progress: session.progress }
+      : nextMove(session.progress, {
+          mode,
+          judgement,
+          sentCode: said.code !== undefined,
+          timeUp: timeUp(session),
+        });
+    learner.verdict = onlyBoard
+      ? undefined
+      : labelFor(judgement, session.progress.idea || said.code !== undefined);
 
     startedAt = performance.now();
     const text = await this.say(
@@ -138,6 +151,8 @@ export class SessionsService {
         progress,
         language,
         turns: [...history, learner],
+        board,
+        boardFacts: facts,
       },
       id,
     );
@@ -155,11 +170,13 @@ export class SessionsService {
     const count = await this.save(id, [learner, tutor], {
       language,
       progress,
+      board: board ?? null,
       ...(move === 'wrap_up' && { endedAt: new Date() }),
     });
     return {
       learner: this.view(id, count - 2, learner, mode),
       tutor: this.view(id, count - 1, tutor, mode),
+      board,
       ended: move === 'wrap_up',
       timings,
     };
@@ -291,7 +308,10 @@ export class SessionsService {
     return this.prism
       .judge({
         problem: notes,
-        question: turns.at(-1)?.text ?? '',
+        question:
+          turns.findLast(
+            ({ role, move }) => role === 'tutor' && move !== 'board',
+          )?.text ?? '',
         earlier: turns
           .filter(({ role, code: sent }) => role === 'learner' && !sent)
           .slice(-EARLIER_ANSWERS)
@@ -302,6 +322,25 @@ export class SessionsService {
       .catch((error: unknown) => {
         this.logger.warn(`Not judged: ${String(error)}`);
         return undefined;
+      });
+  }
+
+  /** Finds whiteboard commands. None when that fails, like the judging. */
+  private readBoard(
+    { board }: Session,
+    { notes }: TaughtProblem,
+    { text, code }: Turn,
+  ): Promise<BoardReading> {
+    const nothing: BoardReading = { actions: [], onlyCommands: false };
+    if (code) return Promise.resolve(nothing);
+    return this.boardReader
+      .read(text, {
+        board: board ? describe(board) : undefined,
+        example: notes.example,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Whiteboard not read: ${String(error)}`);
+        return nothing;
       });
   }
 

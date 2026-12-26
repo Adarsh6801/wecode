@@ -9,6 +9,7 @@ export const MOVES = [
   'big_hint',
   'explain',
   'clarify',
+  'board',
   'refuse_help',
   'follow_up',
   'ask_complexity',

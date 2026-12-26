@@ -1,6 +1,7 @@
 import { Module, type FactoryProvider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
+import { BoardReader } from './board-reader.js';
 import { Bulbul } from './bulbul.js';
 import { SarvamChat } from './chat.js';
 import type { SarvamOptions } from './http.js';
@@ -23,7 +24,15 @@ function provide<T>(
   };
 }
 
-const CLIENTS = [Saaras, Bulbul, SarvamChat, Prism, Translator, Vision];
+const CLIENTS = [
+  Saaras,
+  Bulbul,
+  SarvamChat,
+  Prism,
+  Translator,
+  Vision,
+  BoardReader,
+];
 
 @Module({
   providers: CLIENTS.map((client) => provide<unknown>(client)),

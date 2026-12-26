@@ -21,6 +21,17 @@ export interface Turn {
   english?: string;
 }
 
+/** The array on screen, which the learner changes by talking. */
+export interface Board {
+  name: string;
+  /** A value keeps its id when it moves. */
+  cells: { id: number; value: string }[];
+  /** How many more values there are than are shown. */
+  hidden: number;
+  pointers: { name: string; index: number }[];
+  marked: number[];
+}
+
 export interface SessionOptions {
   problemSlug: string;
   mode: Mode;
@@ -67,7 +78,7 @@ export const api = {
     sessionId: string,
     turn: { text: string; language?: string; code?: string },
   ) =>
-    post<{ learner: Turn; tutor: Turn; ended: boolean }>(
+    post<{ learner: Turn; tutor: Turn; board?: Board; ended: boolean }>(
       `/api/sessions/${sessionId}/turns`,
       turn,
     ),

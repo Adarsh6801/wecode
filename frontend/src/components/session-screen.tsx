@@ -11,6 +11,7 @@ import type { Turn, Verdict } from "@/lib/api";
 import { languageName } from "@/lib/languages";
 import type { Problem } from "@/lib/problems";
 import type { Notice, VoiceSession } from "@/voice/voice-session";
+import { ArrayBoard } from "./array-board";
 import { CodeSheet } from "./code-sheet";
 import { Countdown } from "./countdown";
 import { EndDialog } from "./end-dialog";
@@ -123,6 +124,18 @@ export function SessionScreen({
           English subtitles {state.showEnglish ? "on" : "off"}
         </button>
       </div>
+
+      {state.board ? (
+        <div className="px-4 pt-2">
+          <ArrayBoard board={state.board} />
+        </div>
+      ) : (
+        phase !== "ended" && (
+          <p className="px-5 pt-1.5 text-xs text-muted">
+            Say “nums 3, 2, 4” to see an array, then “move i to index 2”.
+          </p>
+        )
+      )}
 
       <div
         role="log"

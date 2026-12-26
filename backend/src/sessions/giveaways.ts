@@ -8,6 +8,7 @@ const GUARDED: ReadonlySet<Move> = new Set([
   'hint',
   'big_hint',
   'clarify',
+  'board',
   'refuse_help',
   'follow_up',
 ]);

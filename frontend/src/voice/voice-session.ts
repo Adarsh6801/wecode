@@ -1,4 +1,10 @@
-import { ApiError, type Api, type SessionOptions, type Turn } from "@/lib/api";
+import {
+  ApiError,
+  type Api,
+  type Board,
+  type SessionOptions,
+  type Turn,
+} from "@/lib/api";
 import type { LanguageCode } from "@/lib/languages";
 import type { CaptionHandlers, Captions } from "./captions";
 import type { ListenMode, Microphone } from "./microphone";
@@ -34,6 +40,8 @@ export interface VoiceState {
   /** Whether turns show their English subtitle. */
   showEnglish: boolean;
   turns: Turn[];
+  /** The array on screen, once the learner has said one. */
+  board?: Board;
   /** What the learner is saying right now. */
   caption: string;
   /** The language last heard, for the chip. */
@@ -281,7 +289,7 @@ export class VoiceSession {
       ],
     });
     try {
-      const { learner, tutor, ended } = await this.deps.api.addTurn(
+      const { learner, tutor, board, ended } = await this.deps.api.addTurn(
         this.sessionId,
         said,
       );
@@ -289,6 +297,7 @@ export class VoiceSession {
       this.update({
         turns: [...this.state.turns.slice(0, -1), learner, tutor],
         heardLanguage: learner.language,
+        board,
       });
       this.wrappedUp = ended;
       void this.addEnglish();

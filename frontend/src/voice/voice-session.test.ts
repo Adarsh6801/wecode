@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type Turn } from "@/lib/api";
+import { ApiError, type Api, type Turn } from "@/lib/api";
 import type { CaptionHandlers } from "./captions";
 import type { UtteranceHandlers } from "./utterance-gate";
 import { VoiceSession } from "./voice-session";
@@ -47,7 +47,10 @@ function setup() {
       }> => ({ sessionId: "s1", tutor: { ...tutor("hi"), index: 0 } }),
     ),
     addTurn: vi.fn(
-      async (_id: string, turn: { text: string; code?: string }) => {
+      async (
+        _id: string,
+        turn: { text: string; code?: string },
+      ): Promise<Awaited<ReturnType<Api["addTurn"]>>> => {
         const index = (saved += 2);
         return {
           learner: {
@@ -268,6 +271,26 @@ describe("VoiceSession", () => {
     await t.phase("speaking");
     expect(t.session.getState()).toMatchObject({ codeOpen: false });
     expect(t.session.getState().turns[1].code).toBe("x = 1");
+  });
+
+  it("shows the array the backend sends", async () => {
+    const board = {
+      name: "nums",
+      cells: [{ id: 0, value: "3" }],
+      hidden: 0,
+      pointers: [],
+      marked: [],
+    };
+    t.api.addTurn.mockResolvedValueOnce({
+      learner: { ...tutor("nums 3"), role: "learner", index: 1 },
+      tutor: { ...tutor("ok"), index: 2 },
+      board,
+      ended: false,
+    });
+    await t.begin();
+    void t.session.type("nums 3");
+    await t.phase("speaking");
+    expect(t.session.getState().board).toEqual(board);
   });
 
   it("ends after the tutor wraps up, and stops listening", async () => {
