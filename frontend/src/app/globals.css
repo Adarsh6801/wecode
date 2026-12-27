@@ -36,6 +36,37 @@
     var(--font-sora), var(--font-tamil), var(--font-malayalam), sans-serif;
 }
 
+/* A dialog that slides up from the bottom, over the app's own column. */
+@utility sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: var(--container-md);
+  max-height: 94dvh;
+  padding: --spacing(5);
+  padding-bottom: max(--spacing(5), env(safe-area-inset-bottom));
+  border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+  background: var(--color-panel);
+  color: #fff;
+  overscroll-behavior: contain;
+  animation: sheet-in 0.22s ease-out;
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+
+  @variant sm {
+    margin-bottom: --spacing(6);
+    border-radius: var(--radius-3xl);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(2rem);
+    opacity: 0;
+  }
+}
+
 body {
   background: var(--color-ink);
   color: #fff;
@@ -43,6 +74,14 @@ body {
 
 button {
   cursor: pointer;
+  transition:
+    transform 0.12s,
+    background-color 0.15s,
+    border-color 0.15s;
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 
 :focus-visible {
@@ -53,5 +92,6 @@ button {
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
+    transition: none !important;
   }
 }
