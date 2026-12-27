@@ -23,6 +23,8 @@ import { splitSentences } from '../speech/split-sentences.js';
 import { applyActions, describe } from './board.js';
 import { giveaways } from './giveaways.js';
 import { NEW_PROGRESS, nextMove } from './next-move.js';
+import { isTimeZone, summarise, type LearnerProgress } from './progress.js';
+import { explanations, scoreSession, type Score } from './score.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
 import { traceFacts, traceMessages, type TraceRequest } from './trace.js';
 import { buildMessages, HISTORY_TURNS, type Lesson } from './tutor-prompt.js';
@@ -67,10 +69,12 @@ export class SessionsService {
     problemSlug,
     mode,
     language,
+    learnerId,
   }: {
     problemSlug: string;
     mode: Mode;
     language: LanguageCode;
+    learnerId?: string;
   }) {
     const problem = findProblem(problemSlug);
     if (!problem) throw new NotFoundException();
@@ -84,6 +88,7 @@ export class SessionsService {
     };
     await this.sessions.create({
       _id: id,
+      learnerId,
       problemSlug,
       mode,
       language,
@@ -147,19 +152,28 @@ export class SessionsService {
       : labelFor(judgement, session.progress.idea || said.code !== undefined);
 
     startedAt = performance.now();
-    const text = await this.say(
-      {
-        problem,
-        mode,
-        move,
-        progress,
-        language,
-        turns: [...history, learner],
-        board,
-        boardFacts: facts,
-      },
-      id,
-    );
+    const [text, score] = await Promise.all([
+      this.say(
+        {
+          problem,
+          mode,
+          move,
+          progress,
+          language,
+          turns: [...history, learner],
+          board,
+          boardFacts: facts,
+        },
+        id,
+      ),
+      move === 'wrap_up'
+        ? this.score(problem, {
+            mode,
+            progress,
+            turns: [...session.turns, learner],
+          })
+        : undefined,
+    ]);
     const timings = { judge, llm: Math.round(performance.now() - startedAt) };
     const tutor: Turn = {
       role: 'tutor',
@@ -175,13 +189,14 @@ export class SessionsService {
       language,
       progress,
       board: board ?? null,
-      ...(move === 'wrap_up' && { endedAt: new Date() }),
+      ...(score && { endedAt: new Date(), rubric: score.rubric }),
     });
     return {
       learner: this.view(id, count - 2, learner, mode),
       tutor: this.view(id, count - 1, tutor, mode),
       board,
-      ended: move === 'wrap_up',
+      ended: score !== undefined,
+      score,
       timings,
     };
   }
@@ -190,17 +205,15 @@ export class SessionsService {
   async finish(id: string) {
     const session = await this.findOpen(id);
     const { mode, language, progress } = session;
-    const text = await this.say(
-      {
-        problem: this.problemOf(session),
-        mode,
-        move: 'wrap_up',
-        progress,
-        language,
-        turns: await this.withEnglish(session, language),
-      },
-      id,
-    );
+    const problem = this.problemOf(session);
+    const turns = await this.withEnglish(session, language);
+    const [text, score] = await Promise.all([
+      this.say(
+        { problem, mode, move: 'wrap_up', progress, language, turns },
+        id,
+      ),
+      this.score(problem, session),
+    ]);
     const tutor: Turn = {
       role: 'tutor',
       text,
@@ -208,8 +221,33 @@ export class SessionsService {
       move: 'wrap_up',
       at: new Date(),
     };
-    const count = await this.save(id, [tutor], { endedAt: new Date() });
-    return { tutor: this.view(id, count - 1, tutor, mode), ended: true };
+    const count = await this.save(id, [tutor], {
+      endedAt: new Date(),
+      rubric: score.rubric,
+    });
+    return {
+      tutor: this.view(id, count - 1, tutor, mode),
+      ended: true,
+      score,
+    };
+  }
+
+  /** What a learner has done so far, by their own calendar. */
+  async progress(
+    learnerId: string,
+    timeZone = 'Asia/Kolkata',
+  ): Promise<LearnerProgress> {
+    const sessions = await this.sessions
+      .find({ learnerId })
+      .select(
+        'problemSlug mode progress rubric turns.role turns.at turns.verdict turns.code',
+      )
+      .lean();
+    return summarise(
+      sessions,
+      new Date(),
+      isTimeZone(timeZone) ? timeZone : 'Asia/Kolkata',
+    );
   }
 
   /** Only speaks what the tutor said, so this can't be used as a free TTS. */
@@ -392,6 +430,23 @@ export class SessionsService {
         this.logger.warn(`Whiteboard not read: ${String(error)}`);
         return nothing;
       });
+  }
+
+  /** Without a rating from Prism, clarity counts as not reached. */
+  private async score(
+    { notes }: TaughtProblem,
+    session: Pick<Session, 'mode' | 'progress' | 'turns'>,
+  ): Promise<Score> {
+    const said = explanations(session.turns);
+    const clarity = said.length
+      ? await this.prism
+          .rateClarity(notes.statement, said)
+          .catch((error: unknown) => {
+            this.logger.warn(`Clarity not rated: ${String(error)}`);
+            return null;
+          })
+      : null;
+    return scoreSession(session, clarity);
   }
 
   private problemOf({ problemSlug }: Session): TaughtProblem {

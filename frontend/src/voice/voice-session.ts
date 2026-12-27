@@ -2,6 +2,7 @@ import {
   ApiError,
   type Api,
   type Board,
+  type Score,
   type SessionOptions,
   type Turn,
 } from "@/lib/api";
@@ -45,6 +46,8 @@ export interface VoiceState {
   turns: Turn[];
   /** The array on screen, once the learner has said one. */
   board?: Board;
+  /** How it went, once the tutor has wrapped up. */
+  score?: Score;
   /** What the learner is saying right now. */
   caption: string;
   /** The language last heard, for the chip. */
@@ -264,9 +267,9 @@ export class VoiceSession {
     this.update({ phase: "thinking", codeOpen: false, notice: undefined });
     await this.pauseMic();
     try {
-      const { tutor } = await this.deps.api.finish(this.sessionId);
+      const { tutor, score } = await this.deps.api.finish(this.sessionId);
       this.wrappedUp = true;
-      this.update({ turns: [...this.state.turns, tutor] });
+      this.update({ turns: [...this.state.turns, tutor], score });
       void this.addEnglish();
       await this.speak(tutor);
     } catch (error) {
@@ -321,15 +324,14 @@ export class VoiceSession {
       ],
     });
     try {
-      const { learner, tutor, board, ended } = await this.deps.api.addTurn(
-        this.sessionId,
-        said,
-      );
+      const { learner, tutor, board, ended, score } =
+        await this.deps.api.addTurn(this.sessionId, said);
       // The saved turn replaces the one shown while waiting.
       this.update({
         turns: [...this.state.turns.slice(0, -1), learner, tutor],
         heardLanguage: learner.language,
         board,
+        score,
       });
       this.wrappedUp = ended;
       void this.addEnglish();

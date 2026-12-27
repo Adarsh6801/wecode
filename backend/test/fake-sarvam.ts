@@ -117,6 +117,7 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
               idea: { noul: idea ? 0.9 : 0.1 },
               complexity: { noul: complexity ? 0.9 : 0.1 },
               wants: { choice: wants ?? 'answer', confidence: 0.9 },
+              clarity: { score: 3.2 },
             },
           });
         }

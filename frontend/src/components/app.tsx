@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { Mode, Problem } from "@/lib/problems";
+import {
+  nextProblem,
+  type LearnerProgress,
+  type Mode,
+  type Problem,
+} from "@/lib/problems";
 import { storeLanguage, useStoredLanguage } from "@/lib/stored-language";
 import { SocketCaptions } from "@/voice/captions";
 import { BrowserMicrophone } from "@/voice/microphone";
@@ -17,9 +22,16 @@ import { SessionScreen } from "./session-screen";
 export function App() {
   const language = useStoredLanguage();
   const [choosing, setChoosing] = useState(false);
-  const [problem, setProblem] = useState<Problem>();
+  const [opened, setOpened] = useState<{ problem: Problem; mode: Mode }>();
+  const problem = opened?.problem;
   const [session, setSession] = useState<VoiceSession>();
   const { problems, failed, load } = useProblems();
+  const progress = useProgress(session);
+
+  function open(chosen: Problem, mode: Mode = "practice") {
+    setSession(undefined);
+    setOpened({ problem: chosen, mode });
+  }
 
   useEffect(() => () => session?.end(), [session]);
 
@@ -38,6 +50,9 @@ export function App() {
     setSession(next);
   }
 
+  const next =
+    problem && problems && nextProblem(problems, progress, problem.slug);
+
   return (
     <main className="mx-auto flex h-dvh max-w-md flex-col">
       {!language || choosing ? (
@@ -52,16 +67,19 @@ export function App() {
         <HomeScreen
           language={language}
           problems={problems}
+          progress={progress}
           failed={failed}
           onRetry={load}
           onChangeLanguage={() => setChoosing(true)}
-          onOpen={setProblem}
+          onOpen={open}
         />
       ) : !session ? (
         <ProblemScreen
+          key={problem.slug}
           problem={problem}
           language={language}
-          onBack={() => setProblem(undefined)}
+          initialMode={opened.mode}
+          onBack={() => setOpened(undefined)}
           onStart={(mode) => start(problem, mode)}
         />
       ) : (
@@ -69,16 +87,29 @@ export function App() {
           key={session.id}
           session={session}
           problem={problem}
+          next={next}
           onLeave={() => setSession(undefined)}
           onAgain={() => start(problem, session.mode)}
+          onNext={() => next && open(next)}
           onAnother={() => {
             setSession(undefined);
-            setProblem(undefined);
+            setOpened(undefined);
           }}
         />
       )}
     </main>
   );
+}
+
+/** Loaded again after each session, which may have changed it. */
+function useProgress(session?: VoiceSession) {
+  const [progress, setProgress] = useState<LearnerProgress>();
+  useEffect(() => {
+    if (session) return;
+    // Home works without it, so a failure just leaves the numbers out.
+    api.progress().then(setProgress, () => undefined);
+  }, [session]);
+  return progress;
 }
 
 function useProblems() {

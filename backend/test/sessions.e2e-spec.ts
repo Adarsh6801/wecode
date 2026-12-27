@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -314,6 +315,54 @@ describe('voice sessions (e2e)', () => {
       .post(`/api/sessions/${sessionId}/turns`)
       .send({ text: 'more' })
       .expect(409, { code: 'session_ended' });
+  });
+
+  it('scores a session and adds it to the learner’s progress', async () => {
+    const learnerId = randomUUID();
+    const progress = async () =>
+      (await api().get(`/api/learners/${learnerId}/progress`).expect(200)).body;
+    expect(await progress()).toMatchObject({ streak: 0, problems: [] });
+    const start = async () =>
+      (
+        await api()
+          .post('/api/sessions')
+          .send({
+            problemSlug: 'two-sum',
+            mode: 'practice',
+            language: 'ta-IN',
+            learnerId,
+          })
+          .expect(201)
+      ).body.sessionId as string;
+
+    const id = await start();
+    fake.judgement = { verdict: 'on_track', idea: true, complexity: true };
+    expect((await say(id, {})).score).toBeUndefined();
+    const done = await say(id, { code: CODE });
+    expect(done.score).toEqual({
+      overall: 4.8,
+      rubric: { approach: 5, complexity: 5, communication: 4, code: 5 },
+    });
+    expect(await progress()).toMatchObject({
+      streak: 1,
+      practisedToday: true,
+      solved: 1,
+      problems: [{ slug: 'two-sum', solved: true, score: 4.8 }],
+      last: 'two-sum',
+    });
+
+    // Without Prism's rating the rest still counts, and so does leaving early.
+    const second = await start();
+    await say(second, {});
+    fake.fail.judge = 500;
+    const { body } = await api()
+      .post(`/api/sessions/${second}/finish`)
+      .expect(200);
+    expect(body.score.rubric).toMatchObject({
+      approach: 5,
+      communication: null,
+    });
+    await api().get('/api/learners/me/progress').expect(400);
   });
 
   it('calls a data structure alone partly right', async () => {

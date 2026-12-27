@@ -16,6 +16,7 @@ import { CodeSheet } from "./code-sheet";
 import { Countdown } from "./countdown";
 import { EndDialog } from "./end-dialog";
 import { BackIcon, ReplayIcon } from "./icons";
+import { SummaryScreen } from "./summary-screen";
 import { TraceSheet } from "./trace-sheet";
 import { VoiceControls } from "./voice-controls";
 
@@ -43,14 +44,19 @@ const VERDICTS: Partial<Record<Verdict, { label: string; className: string }>> =
 export function SessionScreen({
   session,
   problem,
+  next,
   onLeave,
   onAgain,
+  onNext,
   onAnother,
 }: {
   session: VoiceSession;
   problem: Problem;
+  /** The next problem still to solve. */
+  next?: Problem;
   onLeave(): void;
   onAgain(): void;
+  onNext(): void;
   onAnother(): void;
 }) {
   const state = useSyncExternalStore(
@@ -66,11 +72,12 @@ export function SessionScreen({
     problem.args !== undefined &&
     (phase === "ended" || (phase === "ready" && session.mode === "practice"));
 
+  const [reading, setReading] = useState(false);
   const [ending, setEnding] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns, caption, phase]);
+  }, [turns, caption, phase, reading]);
 
   if (phase === "failed") {
     return (
@@ -92,13 +99,38 @@ export function SessionScreen({
     );
   }
 
+  if (state.score && !reading) {
+    const lastWords = turns.at(-1);
+    return (
+      <SummaryScreen
+        problem={problem}
+        mode={session.mode}
+        score={state.score}
+        lastWords={lastWords}
+        showEnglish={state.showEnglish}
+        speaking={phase === "speaking"}
+        next={next}
+        onReplay={() => lastWords && void session.replay(lastWords)}
+        onStop={() => session.stopSpeaking()}
+        onRead={() => setReading(true)}
+        onAgain={onAgain}
+        onNext={onNext}
+        onHome={onAnother}
+      />
+    );
+  }
+
   return (
     <>
       <header className="flex items-center gap-1 px-3 pt-5 pb-2">
         <button
           type="button"
-          onClick={() => (phase === "ended" ? onLeave() : setEnding(true))}
-          aria-label="End the session"
+          onClick={() => {
+            if (reading) setReading(false);
+            else if (phase === "ended") onLeave();
+            else setEnding(true);
+          }}
+          aria-label={reading ? "Back to your score" : "End the session"}
           className="grid size-11 place-items-center"
         >
           <BackIcon className="size-5.5" />

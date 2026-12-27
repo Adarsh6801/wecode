@@ -24,18 +24,20 @@ const MODES: { mode: Mode; title: string; detail: string }[] = [
 export function ProblemScreen({
   problem,
   language,
+  initialMode,
   onBack,
   onStart,
 }: {
   problem: Problem;
   language: LanguageCode;
+  initialMode: Mode;
   onBack(): void;
   onStart(mode: Mode): void;
 }) {
   const [details, setDetails] = useState<ProblemDetails>();
   const [failed, setFailed] = useState(false);
   const [inEnglish, setInEnglish] = useState(false);
-  const [mode, setMode] = useState<Mode>("practice");
+  const [mode, setMode] = useState<Mode>(initialMode);
 
   useEffect(() => {
     let left = false;

@@ -1,13 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
-import { byWeek, searchProblems, type Problem } from "@/lib/problems";
-import { DifficultyPill } from "./pills";
+import {
+  byWeek,
+  continueWith,
+  searchProblems,
+  weekDone,
+  type Difficulty,
+  type LearnerProgress,
+  type Mode,
+  type Problem,
+} from "@/lib/problems";
+import { DifficultyPill, ScorePill } from "./pills";
+import { Stats, WeekMap } from "./progress";
+
+const DIFFICULTIES: Difficulty[] = ["Easy", "Medium", "Hard"];
 
 export function HomeScreen({
   language,
   problems,
+  progress,
   failed,
   onRetry,
   onChangeLanguage,
@@ -16,16 +29,29 @@ export function HomeScreen({
   language: LanguageCode;
   /** Undefined while loading. */
   problems?: Problem[];
+  /** Undefined until it loads, or if that failed. */
+  progress?: LearnerProgress;
   failed: boolean;
   onRetry(): void;
   onChangeLanguage(): void;
-  onOpen(problem: Problem): void;
+  onOpen(problem: Problem, mode?: Mode): void;
 }) {
+  const weeks = useRef<HTMLElement>(null);
+  const [difficulty, setDifficulty] = useState<Difficulty>();
   const [query, setQuery] = useState("");
   const [openWeek, setOpenWeek] = useState(1);
   const native = LANGUAGES.find(({ code }) => code === language)?.native;
-  const searching = query.trim() !== "";
-  const found = problems && searching ? searchProblems(problems, query) : [];
+  const searching = query.trim() !== "" || difficulty !== undefined;
+  const found =
+    problems && searching ? searchProblems(problems, query, difficulty) : [];
+  const upNext = problems && continueWith(problems, progress);
+
+  function showWeek(week: number) {
+    setOpenWeek(week);
+    weeks.current
+      ?.querySelector(`[data-week="${week}"]`)
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
 
   return (
     <div className="flex grow flex-col gap-4 overflow-y-auto bg-paper px-5 pt-6 pb-10 text-ink">
@@ -44,6 +70,45 @@ export function HomeScreen({
         </button>
       </header>
 
+      {problems && !searching && (
+        <>
+          <Stats progress={progress} total={problems.length} />
+          {upNext && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onOpen(upNext)}
+                className="flex min-h-26 flex-col gap-1 rounded-2xl bg-indigo p-3.5 text-left text-white"
+              >
+                <span className="text-[11px] text-[#c7d2fe]">
+                  {progress?.last === upNext.slug ? "Continue" : "Up next"}
+                </span>
+                <span className="leading-snug font-semibold">
+                  {upNext.title}
+                </span>
+                <span className="mt-auto text-[11px] text-[#c7d2fe]">
+                  Week {upNext.week} · {upNext.topic}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpen(upNext, "interview")}
+                className="flex min-h-26 flex-col gap-1 rounded-2xl border border-hair bg-white p-3.5 text-left"
+              >
+                <span className="text-[11px] text-slate">15-minute timer</span>
+                <span className="leading-snug font-semibold">
+                  Mock interview
+                </span>
+                <span className="mt-auto text-[11px] text-slate">
+                  No hints, scored at the end
+                </span>
+              </button>
+            </div>
+          )}
+          <WeekMap problems={problems} progress={progress} onOpen={showWeek} />
+        </>
+      )}
+
       <label className="flex flex-col gap-1.5 text-xs text-slate">
         Find a problem
         <input
@@ -54,6 +119,21 @@ export function HomeScreen({
           className="min-h-12 rounded-2xl border border-edge bg-white px-3.5 text-base text-ink"
         />
       </label>
+      <div role="group" aria-label="Difficulty" className="-mt-1 flex gap-2">
+        {DIFFICULTIES.map((each) => (
+          <button
+            key={each}
+            type="button"
+            aria-pressed={difficulty === each}
+            onClick={() =>
+              setDifficulty(difficulty === each ? undefined : each)
+            }
+            className="min-h-11 grow rounded-full border border-edge bg-white text-[13px] aria-pressed:border-indigo aria-pressed:bg-indigo aria-pressed:font-semibold aria-pressed:text-white"
+          >
+            {each}
+          </button>
+        ))}
+      </div>
 
       {failed && (
         <div role="alert" className="flex flex-col gap-3 text-sm text-slate">
@@ -77,10 +157,10 @@ export function HomeScreen({
         <section aria-label="Search results" className="flex flex-col gap-2">
           <p role="status" className="text-xs text-slate">
             {found.length === 0
-              ? "No problem matches. Try fewer words."
+              ? "No problem matches. Try fewer words, or another difficulty."
               : `${found.length} ${found.length === 1 ? "problem" : "problems"} found`}
           </p>
-          <ProblemRows problems={found} onOpen={onOpen} />
+          <ProblemRows problems={found} progress={progress} onOpen={onOpen} />
         </section>
       )}
 
@@ -90,17 +170,19 @@ export function HomeScreen({
             <h2 className="text-sm font-semibold">Start here</h2>
             <ProblemRows
               problems={problems.filter(({ notes }) => notes === "written")}
+              progress={progress}
               onOpen={onOpen}
             />
           </section>
-          <section className="flex flex-col gap-2">
+          <section ref={weeks} className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold">
               All {problems.length} problems, week by week
             </h2>
             {byWeek(problems).map((week) => (
               <div
                 key={week.number}
-                className="overflow-hidden rounded-2xl border border-hair bg-white"
+                data-week={week.number}
+                className="scroll-mt-4 overflow-hidden rounded-2xl border border-hair bg-white"
               >
                 <button
                   type="button"
@@ -116,7 +198,8 @@ export function HomeScreen({
                   <span className="grow">
                     <span className="block font-semibold">{week.topic}</span>
                     <span className="block text-xs text-slate">
-                      {week.problems.length} problems
+                      {week.problems.length} problems ·{" "}
+                      {weekDone(week, progress).solved} solved
                     </span>
                   </span>
                   <span aria-hidden="true" className="text-lg text-slate">
@@ -129,6 +212,7 @@ export function HomeScreen({
                       <ProblemRow
                         key={problem.slug}
                         problem={problem}
+                        progress={progress}
                         onOpen={onOpen}
                         className="px-2"
                       />
@@ -146,15 +230,18 @@ export function HomeScreen({
 
 function ProblemRows({
   problems,
+  progress,
   onOpen,
 }: {
   problems: Problem[];
+  progress?: LearnerProgress;
   onOpen(problem: Problem): void;
 }) {
   return problems.map((problem) => (
     <ProblemRow
       key={problem.slug}
       problem={problem}
+      progress={progress}
       onOpen={onOpen}
       showWeek
       className="rounded-2xl border border-hair bg-white px-3.5"
@@ -164,15 +251,18 @@ function ProblemRows({
 
 function ProblemRow({
   problem,
+  progress,
   onOpen,
   showWeek = false,
   className,
 }: {
   problem: Problem;
+  progress?: LearnerProgress;
   onOpen(problem: Problem): void;
   showWeek?: boolean;
   className: string;
 }) {
+  const tried = progress?.problems.find(({ slug }) => slug === problem.slug);
   return (
     <button
       type="button"
@@ -187,6 +277,7 @@ function ProblemRow({
           </span>
         )}
       </span>
+      {tried && <ScorePill solved={tried.solved} score={tried.score} />}
       <DifficultyPill difficulty={problem.difficulty} />
     </button>
   );

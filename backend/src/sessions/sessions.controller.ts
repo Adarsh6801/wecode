@@ -28,6 +28,7 @@ const createSession = z.object({
   problemSlug: z.string().max(100),
   mode: z.enum(MODES),
   language: z.enum(LANGUAGE_CODES),
+  learnerId: z.uuid().optional(),
 });
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;

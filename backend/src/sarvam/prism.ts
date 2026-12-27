@@ -101,6 +101,19 @@ const WANTS = {
   } satisfies Record<Wants, string>,
 };
 
+const CLARITY = {
+  type: 'score',
+  instructions:
+    'How clearly does the learner explain their thinking out loud? Judge only how well a listener could follow it, not whether it is right. Mixing languages is normal, and so are small speech recognition mistakes.',
+  criteria: [
+    'Only single words, or nothing that explains their thinking',
+    'Hard to follow: the steps or the reasons are missing',
+    'The main point can be understood, with gaps',
+    'Clear: the steps come in order and make sense',
+    'Very clear: the steps and the reasons for them are both explained',
+  ],
+};
+
 interface Choice<T extends string> {
   choice: T;
   confidence: number;
@@ -116,6 +129,30 @@ interface Answers {
 /** Judges answers with Sarvam Prism, which picks options and never writes. */
 export class Prism {
   constructor(private readonly options: SarvamOptions) {}
+
+  /** Rates from 1 to 5 how clearly the learner explained their thinking. */
+  async rateClarity(statement: string, said: string[]): Promise<number> {
+    const { answers } = await callSarvam<{
+      answers: { clarity?: { score: number } };
+    }>(this.options, '/v2/systemone', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'sarvam-prism',
+        state: [
+          `Problem: ${statement}`,
+          ...said.map((text) => `Learner: ${text}`),
+        ].join('\n'),
+        questions: { clarity: CLARITY },
+      }),
+      timeoutMs: 3_000,
+    });
+    // Levels are numbered from 0.
+    const level = answers.clarity?.score;
+    if (level === undefined || !Number.isFinite(level)) {
+      throw new SarvamError('/v2/systemone returned no score');
+    }
+    return Math.min(5, Math.max(1, Math.round(level) + 1));
+  }
 
   async judge(attempt: Attempt): Promise<Judgement> {
     const { code } = attempt;

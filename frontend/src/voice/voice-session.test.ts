@@ -4,6 +4,10 @@ import type { CaptionHandlers } from "./captions";
 import type { UtteranceHandlers } from "./utterance-gate";
 import { VoiceSession } from "./voice-session";
 
+const SCORE = {
+  overall: 5,
+  rubric: { approach: 5, complexity: null, communication: null, code: null },
+};
 const tutor = (text: string): Turn => ({
   role: "tutor",
   text,
@@ -66,7 +70,10 @@ function setup() {
       },
     ),
     english: vi.fn(async () => ({ english: "in English" })),
-    finish: vi.fn(async () => ({ tutor: { ...tutor("bye"), index: 9 } })),
+    finish: vi.fn(async () => ({
+      tutor: { ...tutor("bye"), index: 9 },
+      score: SCORE,
+    })),
     readPhoto: vi.fn(async () => ({ code: "x = 1" })),
     trace: vi.fn(async () => ({ steps: [{ text: "x is 1", audio: "/t/0" }] })),
   };
@@ -338,6 +345,7 @@ describe("VoiceSession", () => {
     void t.session.finish();
     await t.phase("speaking");
     expect(t.session.getState().turns.at(-1)?.text).toBe("bye");
+    expect(t.session.getState().score).toEqual(SCORE);
   });
 
   describe("with a clock", () => {

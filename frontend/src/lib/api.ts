@@ -1,6 +1,12 @@
 import type { LanguageCode } from "./languages";
+import { learnerId } from "./learner";
 import type { Trace } from "@/trace/trace";
-import type { Mode, Problem, ProblemDetails } from "./problems";
+import type {
+  LearnerProgress,
+  Mode,
+  Problem,
+  ProblemDetails,
+} from "./problems";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -31,6 +37,15 @@ export interface Board {
   hidden: number;
   pointers: { name: string; index: number }[];
   marked: number[];
+}
+
+/** Out of 5 each. Null when the session ended before reaching it. */
+export interface Score {
+  overall: number | null;
+  rubric: Record<
+    "approach" | "complexity" | "communication" | "code",
+    number | null
+  >;
 }
 
 export interface SessionOptions {
@@ -73,19 +88,32 @@ export const api = {
   createSession: (options: SessionOptions) =>
     post<{ sessionId: string; tutor: Turn; secondsLeft?: number }>(
       "/api/sessions",
-      options,
+      { ...options, learnerId: learnerId() },
     ),
+  progress: () => {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    return request<LearnerProgress>(
+      `/api/learners/${learnerId()}/progress?timeZone=${encodeURIComponent(timeZone)}`,
+    );
+  },
   addTurn: (
     sessionId: string,
     turn: { text: string; language?: string; code?: string },
   ) =>
-    post<{ learner: Turn; tutor: Turn; board?: Board; ended: boolean }>(
-      `/api/sessions/${sessionId}/turns`,
-      turn,
-    ),
+    post<{
+      learner: Turn;
+      tutor: Turn;
+      board?: Board;
+      ended: boolean;
+      /** Sent when the session ends. */
+      score?: Score;
+    }>(`/api/sessions/${sessionId}/turns`, turn),
   /** Asks the tutor to wrap up. */
   finish: (sessionId: string) =>
-    post<{ tutor: Turn }>(`/api/sessions/${sessionId}/finish`, {}),
+    post<{ tutor: Turn; score: Score }>(
+      `/api/sessions/${sessionId}/finish`,
+      {},
+    ),
   english: (sessionId: string, turn: number) =>
     request<{ english: string }>(
       `/api/sessions/${sessionId}/turns/${turn}/english`,

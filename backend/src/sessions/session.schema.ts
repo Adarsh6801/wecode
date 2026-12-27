@@ -2,6 +2,7 @@ import { Schema, type HydratedDocument } from 'mongoose';
 import { VERDICTS, type Verdict } from '../sarvam/prism.js';
 import { MODES, type Mode } from '../problems/problems.js';
 import type { Board } from './board.js';
+import type { Rubric } from './score.js';
 import { MOVES, type Move, type Progress } from './next-move.js';
 import { LANGUAGE_CODES, type LanguageCode } from '../languages/languages.js';
 
@@ -32,6 +33,8 @@ export interface SpokenTrace {
 export interface Session {
   /** A random UUID. Knowing it is what gives access to the session. */
   _id: string;
+  /** Also a random UUID, kept in the learner's browser. */
+  learnerId?: string;
   problemSlug: string;
   mode: Mode;
   progress: Progress;
@@ -43,6 +46,8 @@ export interface Session {
   /** The latest few, so their steps can be spoken. */
   traces?: SpokenTrace[];
   startedAt: Date;
+  /** Set when the session ends. */
+  rubric?: Rubric;
   /** Set once the tutor has wrapped up. No turns are added after that. */
   endedAt?: Date;
 }
@@ -99,6 +104,7 @@ export const SESSION_MODEL = 'Session';
 
 export const sessionSchema = new Schema<Session>({
   _id: { type: String, required: true },
+  learnerId: { type: String, index: true },
   problemSlug: { type: String, required: true },
   mode: { type: String, enum: MODES, required: true },
   progress: { type: progressSchema, required: true },
@@ -112,5 +118,14 @@ export const sessionSchema = new Schema<Session>({
     ),
   ],
   startedAt: { type: Date, required: true },
+  rubric: new Schema<Rubric>(
+    {
+      approach: Number,
+      complexity: Number,
+      communication: Number,
+      code: Number,
+    },
+    { _id: false },
+  ),
   endedAt: Date,
 });
