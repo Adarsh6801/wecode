@@ -7,9 +7,15 @@ tutor answers with the next question instead of the answer.
 Built for the Learn a New Skill track of the Sarvam Year-End Hackathon,
 December 25 to 30, 2026.
 
-## What works today (Day 3)
+## What works today (Day 4)
 
 - Pick one of 11 languages, choose a problem, tap Start once, then just talk.
+- **Voice control on every screen**: tap the microphone once, then say "Week 6
+  open பண்ணு", "Two Sum start", "read my score" or "go home", in any of the
+  languages. "Help" shows what you can say on that screen.
+- **Score, streak and 12-week map**: each session is scored out of 5 on
+  approach, complexity, communication and code, and the home screen shows your
+  streak and how much of each week you have solved.
 - **Problem library**: 141 problems over 12 weeks, with search. The tutor can
   teach all of them: 14 from notes written by hand, and 127 from automatic
   notes, which are labelled in the app.
@@ -38,7 +44,7 @@ December 25 to 30, 2026.
   second speech API, missing audio falls back to text, and a blocked microphone
   falls back to typing.
 
-Next: a scored summary and voice control of every screen.
+Next: putting it online.
 
 ## Sarvam products
 
@@ -47,9 +53,10 @@ Next: a scored summary and voice control of every screen.
 | Saaras v4 realtime | Live captions and language detection | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
 | Saaras v4 REST | Fallback when realtime fails | [`saaras.ts`](backend/src/sarvam/saaras.ts) |
 | Sarvam 105B | Tutor replies, the words for each traced step, and the automatic notes | [`chat.ts`](backend/src/sarvam/chat.ts), [`write-auto-notes.mjs`](backend/scripts/write-auto-notes.mjs) |
+| Sarvam 105B | Turns what you say into app commands | [`command-reader.ts`](backend/src/sarvam/command-reader.ts) |
 | Sarvam 105B | Hears array commands | [`board-reader.ts`](backend/src/sarvam/board-reader.ts) |
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
-| Sarvam Prism | Judges each answer and piece of code, and hears when you want a hint or to stop | [`prism.ts`](backend/src/sarvam/prism.ts) |
+| Sarvam Prism | Judges each answer and piece of code, hears when you want a hint or to stop, and rates how clearly you explained | [`prism.ts`](backend/src/sarvam/prism.ts) |
 | Sarvam Translate | Problem statements, English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
 | Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
 
@@ -82,6 +89,18 @@ notes, plain code picks the next move ([`next-move.ts`](backend/src/sessions/nex
 and Sarvam 105B only sees the solution in moves that may reveal it. A last check
 ([`giveaways.ts`](backend/src/sessions/giveaways.ts)) rewrites replies that name
 it too early.
+
+**How voice commands work.** Each screen has its own short list of commands, and
+Sarvam 105B may only answer with those, so it can't do anything the screen
+doesn't offer. In a lesson, almost everything is an answer for the tutor, so only
+a clear request to the app counts as a command. The microphone is paused while
+the app talks, so it never hears itself.
+
+**How scoring works.** Fixed rules in [`score.ts`](backend/src/sessions/score.ts)
+turn what happened (hints used, misses, code tries) into points. Only
+communication uses a model's rating. Skills you didn't reach are left out instead
+of counting as zero. There are no accounts: progress belongs to a random id kept
+in your browser.
 
 **Adding problems.** The list comes from
 [`dsa-checklist.md`](backend/data/dsa-checklist.md): edit it and run
