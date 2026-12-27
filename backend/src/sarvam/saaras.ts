@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws';
 import { BYTES_PER_SECOND, pcmToWav, SAMPLE_RATE } from '../speech/wav.js';
 import { callSarvam, type SarvamOptions } from './http.js';
-import { KEYTERMS } from './keyterms.js';
+import { LESSON_TERMS } from './keyterms.js';
 
 export interface Transcript {
   text: string;
@@ -23,7 +23,7 @@ export class Saaras {
   constructor(private readonly options: SarvamOptions) {}
 
   /** Transcribes a whole clip over REST. */
-  async transcribe(pcm: Buffer): Promise<Transcript> {
+  async transcribe(pcm: Buffer, keyterms = LESSON_TERMS): Promise<Transcript> {
     const form = new FormData();
     form.set(
       'file',
@@ -33,7 +33,7 @@ export class Saaras {
     form.set('model', 'saaras:v4');
     form.set('mode', 'codemix');
     form.set('language_code', 'unknown');
-    form.set('keyterms', JSON.stringify(KEYTERMS));
+    form.set('keyterms', JSON.stringify(keyterms));
     const result = await callSarvam<{
       transcript: string;
       language_code: string | null;
@@ -45,7 +45,10 @@ export class Saaras {
   }
 
   /** Opens a realtime connection for one learner. */
-  listen(onPartial: (partial: Transcript) => void): SaarasListener {
+  listen(
+    onPartial: (partial: Transcript) => void,
+    keyterms = LESSON_TERMS,
+  ): SaarasListener {
     const url = new URL('/speech-to-text-realtime/ws', this.options.baseUrl);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.search = new URLSearchParams({
@@ -58,7 +61,7 @@ export class Saaras {
       endpointing: 'manual',
       encoding: 'linear16',
       sample_rate: String(SAMPLE_RATE),
-      keyterms: JSON.stringify(KEYTERMS),
+      keyterms: JSON.stringify(keyterms),
     }).toString();
     return new SaarasListener(
       () =>
@@ -66,7 +69,7 @@ export class Saaras {
           headers: { 'api-subscription-key': this.options.apiKey },
           handshakeTimeout: 5_000,
         }),
-      (pcm) => this.transcribe(pcm),
+      (pcm) => this.transcribe(pcm, keyterms),
       onPartial,
     );
   }

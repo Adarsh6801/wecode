@@ -97,3 +97,20 @@ export function explanations(turns: Session['turns']): string[] {
     )
     .map(({ text }) => text);
 }
+
+/** Said aloud when the learner asks for their score. */
+export function describeScore({ overall, rubric }: Score): string {
+  if (overall === null) {
+    return 'There is no score, because you stopped before there was anything to score.';
+  }
+  const each = [
+    ['Approach', rubric.approach],
+    ['Complexity', rubric.complexity],
+    ['Communication', rubric.communication],
+    ['Code', rubric.code],
+  ] as const;
+  const said = each.map(
+    ([name, value]) => `${name}: ${value ?? 'not reached'}.`,
+  );
+  return `Your score is ${overall} out of 5. ${said.join(' ')}`;
+}

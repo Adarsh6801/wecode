@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { CommandsModule } from './commands/commands.module.js';
 import { validateEnv, type Env } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
 import { ProblemsModule } from './problems/problems.module.js';
@@ -18,6 +19,7 @@ import { SessionsModule } from './sessions/sessions.module.js';
     }),
     ProblemsModule,
     SessionsModule,
+    CommandsModule,
   ],
   controllers: [HealthController],
 })

@@ -14,5 +14,6 @@ import { TRANSLATION_MODEL, translationSchema } from './translation.schema.js';
   ],
   controllers: [ProblemsController],
   providers: [ProblemsService],
+  exports: [ProblemsService],
 })
 export class ProblemsModule {}

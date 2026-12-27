@@ -10,10 +10,13 @@ import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Env } from '../config/env.js';
+import { COMMAND_TERMS, LESSON_TERMS } from '../sarvam/keyterms.js';
 import { Saaras } from '../sarvam/saaras.js';
 import { SessionsService } from './sessions.service.js';
 
 const PATH = /^\/api\/sessions\/([0-9a-f-]{36})\/listen$/;
+/** Outside a session, where the learner gives the app commands. */
+const COMMANDS_PATH = '/api/listen';
 
 /** What the browser may send as text; audio arrives as binary frames. */
 type ClientMessage = { type: 'start' } | { type: 'stop' };
@@ -23,7 +26,7 @@ export type ListenMessage =
   | { type: 'error' };
 
 /**
- * Live captions: /api/sessions/:id/listen. The browser sends `start`, then
+ * Live captions: /api/sessions/:id/listen, or /api/listen for commands. The browser sends `start`, then
  * binary frames of 16 kHz mono 16-bit PCM, then `stop`, and gets partials
  * followed by one final (blank if nothing was heard) or an error.
  *
@@ -69,28 +72,31 @@ export class ListenGateway
     // Without a listener, a client that vanishes here would crash the process.
     const ignore = () => undefined;
     socket.on('error', ignore);
-    const id = PATH.exec(request.url ?? '')?.[1];
+    const url = request.url ?? '';
+    const id = PATH.exec(url)?.[1];
+    const forCommands = url === COMMANDS_PATH;
     const { origin } = request.headers;
     const allowed = this.config.get('CORS_ORIGINS', { infer: true });
     // CORS does not cover WebSockets, so the origin is checked here.
     if (origin && !allowed.includes(origin))
       return refuse(socket, '403 Forbidden');
-    if (!id || !(await this.sessions.exists(id))) {
+    if (!forCommands && !(id && (await this.sessions.exists(id)))) {
       return refuse(socket, '404 Not Found');
     }
     socket.off('error', ignore);
     this.server.handleUpgrade(request, socket, head, (client) =>
-      this.serve(client),
+      this.serve(client, forCommands ? COMMAND_TERMS : LESSON_TERMS),
     );
   }
 
-  private serve(client: WebSocket) {
+  private serve(client: WebSocket, keyterms: string[]) {
     const send = (message: ListenMessage) => {
       if (client.readyState === client.OPEN)
         client.send(JSON.stringify(message));
     };
-    const listener = this.saaras.listen(({ text, language }) =>
-      send({ type: 'partial', text, language }),
+    const listener = this.saaras.listen(
+      ({ text, language }) => send({ type: 'partial', text, language }),
+      keyterms,
     );
     let finishing = false;
 

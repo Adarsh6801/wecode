@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { BoardReader } from './board-reader.js';
 import { Bulbul } from './bulbul.js';
+import { CommandReader } from './command-reader.js';
 import { SarvamChat } from './chat.js';
 import type { SarvamOptions } from './http.js';
 import { Prism } from './prism.js';
@@ -32,6 +33,7 @@ const CLIENTS = [
   Translator,
   Vision,
   BoardReader,
+  CommandReader,
 ];
 
 @Module({

@@ -14,6 +14,7 @@ import {
   type TaughtProblem,
 } from '../problems/problems.js';
 import { BoardReader, type BoardReading } from '../sarvam/board-reader.js';
+import { CommandReader, type Command } from '../sarvam/command-reader.js';
 import { SarvamChat } from '../sarvam/chat.js';
 import { Prism, type Judgement, type Verdict } from '../sarvam/prism.js';
 import { Translator } from '../sarvam/translate.js';
@@ -24,18 +25,34 @@ import { applyActions, describe } from './board.js';
 import { giveaways } from './giveaways.js';
 import { NEW_PROGRESS, nextMove } from './next-move.js';
 import { isTimeZone, summarise, type LearnerProgress } from './progress.js';
-import { explanations, scoreSession, type Score } from './score.js';
+import {
+  describeScore,
+  explanations,
+  scoreSession,
+  type Score,
+} from './score.js';
 import { SESSION_MODEL, type Session, type Turn } from './session.schema.js';
 import { traceFacts, traceMessages, type TraceRequest } from './trace.js';
 import { buildMessages, HISTORY_TURNS, type Lesson } from './tutor-prompt.js';
 
 export const INTERVIEW_SECONDS = 15 * 60;
 
+/** Longer than this, it is an answer and not a command for the app. */
+const MAX_COMMAND_WORDS = 8;
+
 /** Traces kept for each session. */
 const MAX_TRACES = 5;
 
 /** Earlier answers shown to Prism, for ideas given in pieces. */
 const EARLIER_ANSWERS = 2;
+
+/** For a request that has nothing to do with the problem. */
+const NOT_AN_ANSWER: Judgement = {
+  verdict: 'not_an_answer',
+  idea: false,
+  complexity: false,
+  wants: 'other',
+};
 
 export interface TurnView {
   /** The turn's place in the session, for its English and verdict. */
@@ -63,6 +80,7 @@ export class SessionsService {
     private readonly translator: Translator,
     private readonly vision: Vision,
     private readonly boardReader: BoardReader,
+    private readonly commandReader: CommandReader,
   ) {}
 
   async create({
@@ -115,21 +133,29 @@ export class SessionsService {
     const session = await this.findOpen(id);
     const { mode } = session;
     const problem = this.problemOf(session);
-    const language = toSpokenLanguage(said.language) ?? session.language;
+    const spokenIn = toSpokenLanguage(said.language) ?? session.language;
     const learner: Turn = {
       role: 'learner',
       text: said.text,
-      language,
+      language: spokenIn,
       code: said.code,
       at: new Date(),
     };
 
     let startedAt = performance.now();
-    const [judgement, reading, history] = await Promise.all([
+    const [commands, judged, reading, recent] = await Promise.all([
+      timeUp(session) ? [] : this.readCommands(learner),
       this.judge(problem, session.turns, learner),
       this.readBoard(session, problem, learner),
-      this.withEnglish(session, language),
+      this.withEnglish(session, spokenIn),
     ]);
+    const asked = commands.find((each) => each.do === 'set_language');
+    // Said to the app, so it is no part of the lesson and isn't saved.
+    if (commands.length > 0 && !asked) return { commands };
+    // Asking for another language is answered by the tutor, in that language.
+    const language = asked?.language ?? spokenIn;
+    const judgement = asked ? NOT_AN_ANSWER : judged;
+    const history = asked ? await this.withEnglish(session, language) : recent;
     const judge = Math.round(performance.now() - startedAt);
     // Someone who wants to stop isn't talking about the whiteboard.
     const { board, facts } = applyActions(
@@ -230,6 +256,24 @@ export class SessionsService {
       ended: true,
       score,
     };
+  }
+
+  async scoreInWords(id: string): Promise<string> {
+    const session = await this.find(id);
+    if (!session.endedAt) throw new NotFoundException();
+    return describeScore(
+      scoreSession(session, session.rubric?.communication ?? null),
+    );
+  }
+
+  async timeLeftInWords(id: string): Promise<string> {
+    const { mode, startedAt } = await this.find(id);
+    if (mode === 'practice') return 'Practice has no time limit.';
+    const minutes = Math.ceil(
+      (INTERVIEW_SECONDS - (Date.now() - startedAt.getTime()) / 1000) / 60,
+    );
+    if (minutes <= 1) return 'You have less than a minute left.';
+    return `You have about ${minutes} minutes left.`;
   }
 
   /** What a learner has done so far, by their own calendar. */
@@ -411,6 +455,17 @@ export class SessionsService {
         this.logger.warn(`Not judged: ${String(error)}`);
         return undefined;
       });
+  }
+
+  /** Only short ones are checked. None when that fails. */
+  private readCommands({ text, code }: Turn): Promise<Command[]> {
+    if (code || text.split(/\s+/).length > MAX_COMMAND_WORDS) {
+      return Promise.resolve([]);
+    }
+    return this.commandReader.read(text, 'session').catch((error: unknown) => {
+      this.logger.warn(`Commands not read: ${String(error)}`);
+      return [];
+    });
   }
 
   /** Finds whiteboard commands. None when that fails, like the judging. */

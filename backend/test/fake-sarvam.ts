@@ -35,6 +35,8 @@ export interface FakeSarvam {
   replies: string[];
   /** The whiteboard commands 105B hears next, before hearing none. */
   boards: { actions: object[]; only_commands: boolean }[];
+  /** The app commands 105B hears next, before hearing none. */
+  commands: object[][];
   /** What Prism answers. */
   judgement: {
     verdict: string;
@@ -54,6 +56,7 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
     fail: {},
     replies: [],
     boards: [],
+    commands: [],
     judgement: { verdict: 'partly' },
     close: () =>
       new Promise((resolve) => {
@@ -89,7 +92,10 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
           send(200, {
             choices: [{ message: { role: 'assistant', content } }],
           });
-        if (body.includes('"name":"whiteboard"')) {
+        if (body.includes('"name":"app_commands"')) {
+          fake.requests.pop();
+          answer(JSON.stringify({ commands: fake.commands.shift() ?? [] }));
+        } else if (body.includes('"name":"whiteboard"')) {
           fake.requests.pop(); // so tests see the tutor's own requests
           answer(
             JSON.stringify(

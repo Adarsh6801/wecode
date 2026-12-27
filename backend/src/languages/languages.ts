@@ -1,16 +1,40 @@
 /** The 11 languages Bulbul v4 Flash can speak, with the voice for each. */
 export const LANGUAGES = {
-  'ta-IN': { name: 'Tamil', speaker: 'nila_ta_customer' },
-  'ml-IN': { name: 'Malayalam', speaker: 'anagha_ml_companion' },
-  'hi-IN': { name: 'Hindi', speaker: 'sanchita_hi_edtech' },
-  'te-IN': { name: 'Telugu', speaker: 'sravani_te_companion' },
-  'kn-IN': { name: 'Kannada', speaker: 'chaitra_kn_conversation' },
-  'bn-IN': { name: 'Bengali', speaker: 'roopa_bn_conversational' },
-  'mr-IN': { name: 'Marathi', speaker: 'ishita_mr_conversational' },
-  'gu-IN': { name: 'Gujarati', speaker: 'pooja_gu_conversational' },
-  'pa-IN': { name: 'Punjabi', speaker: 'anand_pa_conversation' },
-  'od-IN': { name: 'Odia', speaker: 'jyotirmayee_or_edtech' },
-  'en-IN': { name: 'English', speaker: 'simran_en_edtech' },
+  'ta-IN': { name: 'Tamil', native: 'தமிழ்', speaker: 'nila_ta_customer' },
+  'ml-IN': {
+    name: 'Malayalam',
+    native: 'മലയാളം',
+    speaker: 'anagha_ml_companion',
+  },
+  'hi-IN': { name: 'Hindi', native: 'हिन्दी', speaker: 'sanchita_hi_edtech' },
+  'te-IN': { name: 'Telugu', native: 'తెలుగు', speaker: 'sravani_te_companion' },
+  'kn-IN': {
+    name: 'Kannada',
+    native: 'ಕನ್ನಡ',
+    speaker: 'chaitra_kn_conversation',
+  },
+  'bn-IN': {
+    name: 'Bengali',
+    native: 'বাংলা',
+    speaker: 'roopa_bn_conversational',
+  },
+  'mr-IN': {
+    name: 'Marathi',
+    native: 'मराठी',
+    speaker: 'ishita_mr_conversational',
+  },
+  'gu-IN': {
+    name: 'Gujarati',
+    native: 'ગુજરાતી',
+    speaker: 'pooja_gu_conversational',
+  },
+  'pa-IN': {
+    name: 'Punjabi',
+    native: 'ਪੰਜਾਬੀ',
+    speaker: 'anand_pa_conversation',
+  },
+  'od-IN': { name: 'Odia', native: 'ଓଡ଼ିଆ', speaker: 'jyotirmayee_or_edtech' },
+  'en-IN': { name: 'English', native: 'English', speaker: 'simran_en_edtech' },
 } as const;
 
 export type LanguageCode = keyof typeof LANGUAGES;

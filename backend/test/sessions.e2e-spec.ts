@@ -46,6 +46,7 @@ describe('voice sessions (e2e)', () => {
     fake.judgement = { verdict: 'partly' };
     fake.replies = [];
     fake.boards = [];
+    fake.commands = [];
     fake.requests = [];
   });
 
@@ -70,10 +71,10 @@ describe('voice sessions (e2e)', () => {
     };
   }
 
-  function connect(sessionId: string, origin = 'http://localhost:3000') {
+  function connect(sessionId?: string, origin = 'http://localhost:3000') {
     const { port } = app.getHttpServer().address() as AddressInfo;
     return new WebSocket(
-      `ws://127.0.0.1:${port}/api/sessions/${sessionId}/listen`,
+      `ws://127.0.0.1:${port}/api/${sessionId ? `sessions/${sessionId}/` : ''}listen`,
       { origin },
     );
   }
@@ -363,6 +364,117 @@ describe('voice sessions (e2e)', () => {
       communication: null,
     });
     await api().get('/api/learners/me/progress').expect(400);
+  });
+
+  const command = (fields: object) => ({ value: null, ...fields });
+
+  it('reads commands for the screen the learner is on', async () => {
+    const read = async (screen: string, ...commands: object[]) => {
+      fake.commands = [commands.map(command)];
+      return (
+        await api()
+          .post('/api/commands')
+          .send({ text: 'anything', screen })
+          .expect(200)
+      ).body.commands;
+    };
+    expect(
+      await read(
+        'home',
+        { do: 'open_week', value: '6' },
+        { do: 'start_problem', value: 'Two Sum|Made Up' },
+        { do: 'open_week', value: '40' },
+        { do: 'next_step' },
+      ),
+    ).toEqual([
+      { do: 'open_week', week: 6 },
+      { do: 'start_problem', problems: ['two-sum'] },
+    ]);
+    expect(await read('language', { do: 'set_language' })).toEqual([]);
+    await api()
+      .post('/api/commands')
+      .send({ text: 'x', screen: 'nowhere' })
+      .expect(400);
+  });
+
+  it('hands commands in a lesson to the app, and leaves the lesson alone', async () => {
+    const { sessionId } = await createSession();
+    fake.commands = [[command({ do: 'show_code' })]];
+    expect(await say(sessionId, { text: 'show code' })).toEqual({
+      commands: [{ do: 'show_code' }],
+    });
+    // A long answer is never taken for a command, and neither is code.
+    fake.commands = [[command({ do: 'end_session' })]];
+    const text = 'I would loop over it and stop at the end of it';
+    expect((await say(sessionId, { text })).tutor.index).toBe(2);
+    expect((await say(sessionId, { code: CODE })).tutor.index).toBe(4);
+  });
+
+  it('switches language when asked, without counting it as an answer', async () => {
+    const { sessionId } = await createSession();
+    fake.commands = [[command({ do: 'set_language', value: 'ml-IN' })]];
+    const { learner, tutor } = await say(sessionId, {
+      text: 'speak Malayalam',
+      language: 'ta-IN',
+    });
+    expect(learner).toMatchObject({ language: 'ta-IN' });
+    expect(tutor).toMatchObject({ language: 'ml-IN' });
+    expect(lastPrompt()).toContain('Reply only in Malayalam');
+    expect(lastPrompt()).toContain('bring them back');
+  });
+
+  it('speaks for the app, and only from its own words', async () => {
+    const { sessionId } = await createSession('ta-IN', 'interview');
+    const speech = async (path: string, status = 200) => {
+      await api().get(`/api/say/${path}`).expect(status);
+      return status === 200
+        ? (JSON.parse(
+            fake.requests.findLast(({ path: to }) => to === '/text-to-speech')!
+              .body,
+          ) as object)
+        : undefined;
+    };
+    expect(await speech('phrase/confirm_end?language=ta-IN')).toMatchObject({
+      text: ENGLISH,
+      language_code: 'ta-IN',
+    });
+    expect(await speech('title/two-sum?language=ta-IN')).toMatchObject({
+      text: 'Two Sum.',
+    });
+    expect(await speech('week/6?language=xx')).toMatchObject({
+      language_code: 'en-IN',
+    });
+    expect(await speech(`time-left/${sessionId}`)).toMatchObject({
+      text: 'You have about 15 minutes left.',
+    });
+    expect(await speech(`progress/${randomUUID()}`)).toMatchObject({
+      text: expect.stringContaining('not practised yet') as string,
+    });
+    await speech(`score/${sessionId}`, 404);
+    await api().post(`/api/sessions/${sessionId}/finish`).expect(200);
+    expect(await speech(`score/${sessionId}`)).toMatchObject({
+      text: expect.stringContaining('no score') as string,
+    });
+    await speech('phrase/buy_this', 404);
+    await speech('week/13', 404);
+
+    // Still says it, in English, when it can't be translated.
+    fake.fail.translate = 500;
+    expect(await speech('phrase/which_one?language=ml-IN')).toMatchObject({
+      text: expect.stringContaining('Which one') as string,
+    });
+  });
+
+  it('listens for commands outside a session', async () => {
+    const socket = connect();
+    await new Promise((resolve) => socket.once('open', resolve));
+    await vi.waitFor(() => {
+      const url = fake.requests.findLast(({ path }) =>
+        path.includes('realtime'),
+      );
+      expect(decodeURIComponent(url!.path)).toContain('mock+interview');
+    });
+    socket.close();
   });
 
   it('calls a data structure alone partly right', async () => {

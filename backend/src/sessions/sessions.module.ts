@@ -15,5 +15,6 @@ import { SessionsService } from './sessions.service.js';
   ],
   controllers: [SessionsController, LearnersController],
   providers: [SessionsService, SpeechService, ListenGateway],
+  exports: [SessionsService, SpeechService],
 })
 export class SessionsModule {}
