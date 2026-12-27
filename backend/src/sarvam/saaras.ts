@@ -1,7 +1,14 @@
 import { WebSocket } from 'ws';
 import { BYTES_PER_SECOND, pcmToWav, SAMPLE_RATE } from '../speech/wav.js';
+import type { LanguageCode } from '../languages/languages.js';
 import { callSarvam, type SarvamOptions } from './http.js';
 import { LESSON_TERMS } from './keyterms.js';
+
+export interface ListenOptions {
+  keyterms?: string[];
+  /** What they most likely speak. Left out, Saaras works it out. */
+  language?: LanguageCode;
+}
 
 export interface Transcript {
   text: string;
@@ -23,7 +30,10 @@ export class Saaras {
   constructor(private readonly options: SarvamOptions) {}
 
   /** Transcribes a whole clip over REST. */
-  async transcribe(pcm: Buffer, keyterms = LESSON_TERMS): Promise<Transcript> {
+  async transcribe(
+    pcm: Buffer,
+    { keyterms = LESSON_TERMS, language }: ListenOptions = {},
+  ): Promise<Transcript> {
     const form = new FormData();
     form.set(
       'file',
@@ -32,7 +42,7 @@ export class Saaras {
     );
     form.set('model', 'saaras:v4');
     form.set('mode', 'codemix');
-    form.set('language_code', 'unknown');
+    form.set('language_code', language ?? 'unknown');
     form.set('keyterms', JSON.stringify(keyterms));
     const result = await callSarvam<{
       transcript: string;
@@ -47,13 +57,15 @@ export class Saaras {
   /** Opens a realtime connection for one learner. */
   listen(
     onPartial: (partial: Transcript) => void,
-    keyterms = LESSON_TERMS,
+    options: ListenOptions = {},
   ): SaarasListener {
+    const { keyterms = LESSON_TERMS, language } = options;
     const url = new URL('/speech-to-text-realtime/ws', this.options.baseUrl);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.search = new URLSearchParams({
       model: 'saaras:v4',
-      language_code: 'auto',
+      // Realtime has its own code for Odia.
+      language_code: language === 'od-IN' ? 'or-IN' : (language ?? 'auto'),
       mode: 'codemix',
       stream_type: 'fast',
       // The browser finds where each phrase starts and ends, so silence is
@@ -69,7 +81,7 @@ export class Saaras {
           headers: { 'api-subscription-key': this.options.apiKey },
           handshakeTimeout: 5_000,
         }),
-      (pcm) => this.transcribe(pcm, keyterms),
+      (pcm) => this.transcribe(pcm, options),
       onPartial,
     );
   }

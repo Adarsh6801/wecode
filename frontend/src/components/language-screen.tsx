@@ -1,17 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { LANGUAGES, type LanguageCode } from "@/lib/languages";
+import type { Voice } from "@/commands/commands";
+import { say } from "@/commands/say";
+import { useCommands } from "@/commands/use-commands";
+import { LANGUAGES, languageName, type LanguageCode } from "@/lib/languages";
 import { MicIcon } from "./icons";
 
 export function LanguageScreen({
+  voice,
   initial = "ta-IN",
   onContinue,
 }: {
+  voice: Voice;
   initial?: LanguageCode;
   onContinue(language: LanguageCode): void;
 }) {
   const [selected, setSelected] = useState<LanguageCode>(initial);
+
+  useCommands(voice, "language", (command) => {
+    switch (command.do) {
+      case "set_language":
+        setSelected(command.language);
+        return {
+          did: `Picked ${languageName(command.language)}`,
+          audio: [say.phrase("language_chosen", command.language)],
+        };
+      case "read_languages":
+        return { audio: LANGUAGES.map(({ code }) => say.language(code)) };
+      case "continue":
+        onContinue(selected);
+        return { audio: [say.phrase("help_home", selected)] };
+    }
+  });
 
   return (
     <>
@@ -40,17 +61,19 @@ export function LanguageScreen({
               type="button"
               aria-pressed={code === selected}
               onClick={() => setSelected(code)}
-              className="rounded-2xl border border-line bg-panel px-4 py-2 text-left aria-pressed:border-amber aria-pressed:ring-1 aria-pressed:ring-amber"
+              className="rounded-2xl border border-line bg-panel px-4 py-2 text-left last:col-span-2 aria-pressed:border-amber aria-pressed:ring-1 aria-pressed:ring-amber"
             >
               <span lang={code} className="block text-[17px] font-semibold">
                 {native}
               </span>
-              <span className="mt-0.5 block text-xs text-soft">{name}</span>
+              {name !== native && (
+                <span className="mt-0.5 block text-xs text-soft">{name}</span>
+              )}
             </button>
           ))}
         </div>
       </div>
-      <div className="flex flex-col gap-3 px-6 pt-3 pb-7">
+      <div className="flex flex-col gap-3 px-6 pt-3 pb-4">
         <button
           type="button"
           onClick={() => onContinue(selected)}

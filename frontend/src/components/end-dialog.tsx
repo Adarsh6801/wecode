@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { Voice } from "@/commands/commands";
+import { useCommands } from "@/commands/use-commands";
+import { VoiceLine } from "./voice-line";
 
 /** Asks before a session is lost to a stray tap. */
 export function EndDialog({
+  voice,
   canFinish,
   onFinish,
   onLeave,
   onClose,
 }: {
+  voice: Voice;
   /** False while the tutor is busy and can't wrap up. */
   canFinish: boolean;
   onFinish(): void;
@@ -17,13 +22,19 @@ export function EndDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
+  useCommands(voice, "end", (command) => {
+    if (command.do === "yes") onFinish();
+    else if (command.do !== "no") return;
+    dialog.current?.close();
+    return {};
+  });
 
   return (
     <dialog
       ref={dialog}
       aria-labelledby="end-title"
       onClose={onClose}
-      className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-3xl bg-panel p-5 text-white backdrop:bg-black/60"
+      className="sheet"
     >
       <h2 id="end-title" className="mb-4 font-display text-lg font-bold">
         End this session?
@@ -55,6 +66,7 @@ export function EndDialog({
           Keep going
         </button>
       </div>
+      <VoiceLine voice={voice} screen="end" />
     </dialog>
   );
 }

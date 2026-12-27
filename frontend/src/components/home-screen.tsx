@@ -1,6 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { Command, Reply, Voice } from "@/commands/commands";
+import { say } from "@/commands/say";
+import { useCommands } from "@/commands/use-commands";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import {
   byWeek,
@@ -18,6 +22,7 @@ import { Stats, WeekMap } from "./progress";
 const DIFFICULTIES: Difficulty[] = ["Easy", "Medium", "Hard"];
 
 export function HomeScreen({
+  voice,
   language,
   problems,
   progress,
@@ -25,7 +30,9 @@ export function HomeScreen({
   onRetry,
   onChangeLanguage,
   onOpen,
+  onCommand,
 }: {
+  voice: Voice;
   language: LanguageCode;
   /** Undefined while loading. */
   problems?: Problem[];
@@ -34,7 +41,9 @@ export function HomeScreen({
   failed: boolean;
   onRetry(): void;
   onChangeLanguage(): void;
-  onOpen(problem: Problem, mode?: Mode): void;
+  onOpen(problem: Problem, mode?: Mode): Reply;
+  /** For commands that lead somewhere else. */
+  onCommand(command: Command): Reply | void;
 }) {
   const weeks = useRef<HTMLElement>(null);
   const [difficulty, setDifficulty] = useState<Difficulty>();
@@ -47,11 +56,50 @@ export function HomeScreen({
   const upNext = problems && continueWith(problems, progress);
 
   function showWeek(week: number) {
-    setOpenWeek(week);
+    // Closing the other week moves this one, so scroll once that has happened.
+    flushSync(() => setOpenWeek(week));
     weeks.current
       ?.querySelector(`[data-week="${week}"]`)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
+
+  useCommands(voice, "home", (command) => {
+    switch (command.do) {
+      case "open_week": {
+        const week =
+          problems &&
+          byWeek(problems).find(({ number }) => number === command.week);
+        if (!week) return;
+        setQuery("");
+        setDifficulty(undefined);
+        // Once the full list is back on screen.
+        requestAnimationFrame(() => showWeek(week.number));
+        return {
+          did: `Opened Week ${week.number} · ${week.topic}`,
+          audio: [say.week(week.number, language)],
+        };
+      }
+      case "search":
+        setQuery(command.query);
+        setDifficulty(undefined);
+        return { did: `Searched for ${command.query}` };
+      case "filter":
+        setDifficulty(command.difficulty);
+        if (!command.difficulty) setQuery("");
+        return { did: `Showing ${command.difficulty ?? "all"} problems` };
+      case "read_progress":
+        return { audio: [say.progress(language)] };
+      case "continue":
+        return upNext && onOpen(upNext);
+      case "interview_mode":
+        return upNext && onOpen(upNext, "interview");
+      case "go_back":
+        onChangeLanguage();
+        return { did: "Language" };
+      default:
+        return onCommand(command);
+    }
+  });
 
   return (
     <div className="flex grow flex-col gap-4 overflow-y-auto bg-paper px-5 pt-6 pb-10 text-ink">
@@ -235,7 +283,7 @@ function ProblemRows({
 }: {
   problems: Problem[];
   progress?: LearnerProgress;
-  onOpen(problem: Problem): void;
+  onOpen(problem: Problem): Reply;
 }) {
   return problems.map((problem) => (
     <ProblemRow
@@ -258,7 +306,7 @@ function ProblemRow({
 }: {
   problem: Problem;
   progress?: LearnerProgress;
-  onOpen(problem: Problem): void;
+  onOpen(problem: Problem): Reply;
   showWeek?: boolean;
   className: string;
 }) {

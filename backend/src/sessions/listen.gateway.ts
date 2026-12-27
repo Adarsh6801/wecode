@@ -10,12 +10,16 @@ import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Env } from '../config/env.js';
-import { COMMAND_TERMS, LESSON_TERMS } from '../sarvam/keyterms.js';
-import { Saaras } from '../sarvam/saaras.js';
+import { LANGUAGE_CODES } from '../languages/languages.js';
+import { COMMAND_TERMS } from '../sarvam/keyterms.js';
+import { Saaras, type ListenOptions } from '../sarvam/saaras.js';
 import { SessionsService } from './sessions.service.js';
 
 const PATH = /^\/api\/sessions\/([0-9a-f-]{36})\/listen$/;
-/** Outside a session, where the learner gives the app commands. */
+/**
+ * Outside a session, where the learner gives the app commands. They are too
+ * short to tell the language from, so ?language= says what to expect.
+ */
 const COMMANDS_PATH = '/api/listen';
 
 /** What the browser may send as text; audio arrives as binary frames. */
@@ -26,9 +30,10 @@ export type ListenMessage =
   | { type: 'error' };
 
 /**
- * Live captions: /api/sessions/:id/listen, or /api/listen for commands. The browser sends `start`, then
- * binary frames of 16 kHz mono 16-bit PCM, then `stop`, and gets partials
- * followed by one final (blank if nothing was heard) or an error.
+ * Live captions: /api/sessions/:id/listen, or /api/listen for commands.
+ * The browser sends `start`, then binary frames of 16 kHz mono 16-bit PCM, then
+ * `stop`, and gets partials followed by one final (blank if nothing was heard)
+ * or an error.
  *
  * This uses the `ws` server directly because Nest's gateways can't take the
  * session id from the path, or refuse the connection before it opens.
@@ -72,9 +77,15 @@ export class ListenGateway
     // Without a listener, a client that vanishes here would crash the process.
     const ignore = () => undefined;
     socket.on('error', ignore);
-    const url = request.url ?? '';
-    const id = PATH.exec(url)?.[1];
-    const forCommands = url === COMMANDS_PATH;
+    const { pathname, searchParams } = new URL(
+      request.url ?? '',
+      'http://localhost',
+    );
+    const id = PATH.exec(pathname)?.[1];
+    const forCommands = pathname === COMMANDS_PATH;
+    const language = LANGUAGE_CODES.find(
+      (code) => code === searchParams.get('language'),
+    );
     const { origin } = request.headers;
     const allowed = this.config.get('CORS_ORIGINS', { infer: true });
     // CORS does not cover WebSockets, so the origin is checked here.
@@ -85,18 +96,21 @@ export class ListenGateway
     }
     socket.off('error', ignore);
     this.server.handleUpgrade(request, socket, head, (client) =>
-      this.serve(client, forCommands ? COMMAND_TERMS : LESSON_TERMS),
+      this.serve(
+        client,
+        forCommands ? { keyterms: COMMAND_TERMS, language } : {},
+      ),
     );
   }
 
-  private serve(client: WebSocket, keyterms: string[]) {
+  private serve(client: WebSocket, options: ListenOptions) {
     const send = (message: ListenMessage) => {
       if (client.readyState === client.OPEN)
         client.send(JSON.stringify(message));
     };
     const listener = this.saaras.listen(
       ({ text, language }) => send({ type: 'partial', text, language }),
-      keyterms,
+      options,
     );
     let finishing = false;
 

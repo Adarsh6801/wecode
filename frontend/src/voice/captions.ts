@@ -12,6 +12,8 @@ export interface Captions {
   start(): void;
   audio(pcm: ArrayBuffer): void;
   stop(): void;
+  /** Forgets what is being said. Nothing more is heard from it. */
+  cancel(): void;
   close(): void;
 }
 
@@ -25,13 +27,15 @@ const FINAL_TIMEOUT_MS = 40_000;
 /** Live captions over the backend's WebSocket, reconnecting when needed. */
 export class SocketCaptions implements Captions {
   private socket?: WebSocket;
+  private openPath = "";
   /** Messages waiting for the connection to open. */
   private queue: (string | ArrayBuffer)[] = [];
   private busy = false;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(
-    private readonly sessionId: string,
+    /** The backend's path to listen on, which may change between turns. */
+    private readonly path: () => string,
     private readonly handlers: CaptionHandlers,
   ) {
     this.open();
@@ -39,7 +43,10 @@ export class SocketCaptions implements Captions {
 
   start(): void {
     this.busy = true;
-    if (!this.socket) this.open();
+    if (!this.socket || this.path() !== this.openPath) {
+      this.socket?.close();
+      this.open();
+    }
     this.send(JSON.stringify({ type: "start" }));
   }
 
@@ -53,6 +60,13 @@ export class SocketCaptions implements Captions {
     this.timer = setTimeout(() => this.fail(), FINAL_TIMEOUT_MS);
   }
 
+  cancel(): void {
+    if (!this.busy) return;
+    // The server would still answer, so a new connection is the clean way.
+    this.close();
+    this.open();
+  }
+
   close(): void {
     this.settle();
     const { socket } = this;
@@ -61,7 +75,8 @@ export class SocketCaptions implements Captions {
   }
 
   private open(): void {
-    const url = new URL(`/api/sessions/${this.sessionId}/listen`, API_URL);
+    this.openPath = this.path();
+    const url = new URL(this.openPath, API_URL);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     this.socket = socket;

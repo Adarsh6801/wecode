@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type Api, type Turn } from "@/lib/api";
+import type { Command } from "@/commands/commands";
+import { ApiError, type Turn, type TurnResult } from "@/lib/api";
 import type { CaptionHandlers } from "./captions";
 import type { UtteranceHandlers } from "./utterance-gate";
 import { VoiceSession } from "./voice-session";
@@ -24,6 +25,7 @@ function setup() {
     start: vi.fn(),
     audio: vi.fn(),
     stop: vi.fn(),
+    cancel: vi.fn(),
     close: vi.fn(),
   };
   const microphone = {
@@ -37,10 +39,12 @@ function setup() {
   };
   const player = {
     unlock: vi.fn(),
-    play: vi.fn(
-      () => new Promise<void>((resolve) => (finishPlaying = resolve)),
-    ),
+    play: vi.fn(() => {
+      finishPlaying(); // a new clip cuts off the last one
+      return new Promise<void>((resolve) => (finishPlaying = resolve));
+    }),
     stop: vi.fn(() => finishPlaying()),
+    changeRate: vi.fn(),
   };
   const api = {
     createSession: vi.fn(
@@ -54,7 +58,7 @@ function setup() {
       async (
         _id: string,
         turn: { text: string; code?: string },
-      ): Promise<Awaited<ReturnType<Api["addTurn"]>>> => {
+      ): Promise<TurnResult> => {
         const index = (saved += 2);
         return {
           learner: {
@@ -73,6 +77,9 @@ function setup() {
     finish: vi.fn(async () => ({
       tutor: { ...tutor("bye"), index: 9 },
       score: SCORE,
+    })),
+    readCommands: vi.fn(async (): Promise<{ commands: Command[] }> => ({
+      commands: [],
     })),
     readPhoto: vi.fn(async () => ({ code: "x = 1" })),
     trace: vi.fn(async () => ({ steps: [{ text: "x is 1", audio: "/t/0" }] })),
@@ -151,7 +158,7 @@ describe("VoiceSession", () => {
       "array-la oru loop",
       "reply",
     ]);
-    t.session.stopSpeaking();
+    t.session.stopPlaying();
     await t.phase("ready");
   });
 
@@ -266,36 +273,159 @@ describe("VoiceSession", () => {
     expect(t.api.english).toHaveBeenCalledTimes(2);
   });
 
-  it("stops listening while the code sheet is open, then sends the code", async () => {
+  /** Says something and lets the captions finish. */
+  function say(text: string) {
+    t.mic.onStart();
+    t.mic.onEnd();
+    t.heard.onFinal(text, "ta-IN");
+  }
+
+  it("sends code, even if it is hearing something", async () => {
     await t.begin();
-    t.microphone.resume.mockClear();
     t.session.openCode();
-    t.session.setMuted(false);
-    expect(t.microphone.resume).not.toHaveBeenCalled();
-    t.session.closeCode();
-    expect(t.microphone.resume).toHaveBeenCalled();
-    t.session.openCode();
+    t.mic.onStart();
     void t.session.sendCode("x = 1");
     await t.phase("speaking");
+    expect(t.captions.cancel).toHaveBeenCalled();
     expect(t.session.getState()).toMatchObject({ codeOpen: false });
     expect(t.session.getState().turns[1].code).toBe("x = 1");
   });
 
-  it("stops listening while code is traced", async () => {
+  it("finishes at once, even while something is being said", async () => {
+    await t.begin();
+    void t.session.play(["/confirm"]);
+    await t.phase("speaking");
+    void t.session.finish();
+    await vi.waitFor(() => expect(t.api.finish).toHaveBeenCalledWith("s1"));
+    await t.phase("speaking");
+    t.player.stop();
+    await t.phase("ended");
+  });
+
+  it("speaks a traced step without hearing itself", async () => {
     await t.begin();
     t.session.openTrace("x = 1");
     expect(t.session.getState().tracing).toBe("x = 1");
-    const resumed = t.microphone.resume.mock.calls.length;
     const trace = { steps: [], problem: null };
     expect(await t.session.explainTrace("x = 1", trace)).toHaveLength(1);
-    t.session.sayStep("/t/0");
-    expect(t.player.play).toHaveBeenLastCalledWith(["/t/0"]);
     t.api.trace.mockRejectedValueOnce(new Error("offline"));
     expect(await t.session.explainTrace("x = 1", trace)).toEqual([]);
 
+    t.microphone.resume.mockClear();
+    void t.session.play(["/t/0"]);
+    await t.phase("speaking");
+    // The next step cuts off this one, and only its end resumes listening.
+    void t.session.play(["/t/1"]);
+    await vi.waitFor(() =>
+      expect(t.player.play).toHaveBeenLastCalledWith(["/t/1"]),
+    );
+    expect(t.microphone.resume).not.toHaveBeenCalled();
+    t.session.stopPlaying();
+    await t.phase("ready");
+    expect(t.microphone.resume).toHaveBeenCalledTimes(1);
     t.session.closeTrace();
     expect(t.session.getState().tracing).toBeUndefined();
-    expect(t.microphone.resume.mock.calls.length).toBe(resumed + 1);
+  });
+
+  describe("commands", () => {
+    it("runs one the backend finds, and keeps it out of the lesson", async () => {
+      await t.begin();
+      const run = vi.fn(() => ({ audio: ["/say"] }));
+      t.session.listen("session", run);
+      t.api.addTurn.mockResolvedValueOnce({ commands: [{ do: "time_left" }] });
+      say("how much time");
+      await t.phase("speaking");
+      expect(run).toHaveBeenCalledWith({ do: "time_left" });
+      expect(t.player.play).toHaveBeenLastCalledWith(["/say"]);
+      expect(t.session.getState().turns).toHaveLength(1);
+    });
+
+    it("gives a sheet everything said, until it closes", async () => {
+      await t.begin();
+      const run = vi.fn(() => ({}));
+      const close = t.session.listen("trace", run);
+      t.api.readCommands.mockResolvedValueOnce({
+        commands: [{ do: "next_step" }],
+      });
+      say("next");
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+      expect(t.api.readCommands).toHaveBeenCalledWith("next", "trace");
+      expect(t.session.getState().phase).toBe("ready");
+      say("mumble");
+      await vi.waitFor(() =>
+        expect(t.session.getState().notice).toBe("not_understood"),
+      );
+      expect(t.api.addTurn).not.toHaveBeenCalled();
+      close();
+      say("two loops");
+      await vi.waitFor(() => expect(t.api.addTurn).toHaveBeenCalled());
+    });
+
+    it("lets a command start the next thing", async () => {
+      await t.begin();
+      t.session.listen("code", (command) => {
+        if (command.do !== "check_code") return;
+        void t.session.sendCode("x = 1");
+        return {};
+      });
+      t.api.readCommands.mockResolvedValueOnce({
+        commands: [{ do: "check_code" }],
+      });
+      say("check my code");
+      await vi.waitFor(() =>
+        expect(t.api.addTurn).toHaveBeenCalledWith("s1", {
+          text: "Please check my code.",
+          code: "x = 1",
+        }),
+      );
+      await t.phase("speaking");
+    });
+
+    it("repeats, changes pace, helps and mutes by itself", async () => {
+      await t.begin();
+      const command = async (name: "repeat" | "slower" | "help" | "mute") => {
+        t.api.addTurn.mockResolvedValueOnce({ commands: [{ do: name }] });
+        say(name);
+        await vi.waitFor(() =>
+          expect(t.session.getState().phase).not.toBe("thinking"),
+        );
+      };
+      const played = () => t.player.play.mock.lastCall as unknown;
+      await command("repeat");
+      await vi.waitFor(() => expect(t.player.play).toHaveBeenCalledTimes(2));
+      expect(played()).toEqual([["/a"]]);
+      t.player.stop();
+      await t.phase("ready");
+      await command("slower");
+      expect(t.player.changeRate).toHaveBeenCalledWith("slower");
+      t.player.stop();
+      await t.phase("ready");
+      await command("help");
+      expect(t.session.getState().helpOpen).toBe(true);
+      await vi.waitFor(() =>
+        expect(played()).toEqual([
+          ["/api/say/phrase/help_session?language=ta-IN"],
+        ]),
+      );
+      t.player.stop();
+      await t.phase("ready");
+      await command("mute");
+      expect(t.session.getState().muted).toBe(true);
+      expect(t.session.handsFree).toBe(false);
+    });
+
+    it("follows the tutor's language when the learner asks for one", async () => {
+      await t.begin();
+      t.api.addTurn.mockResolvedValueOnce({
+        learner: { ...tutor("speak Hindi"), role: "learner", index: 1 },
+        tutor: { ...tutor("ठीक है"), language: "hi-IN", index: 2 },
+        ended: false,
+      });
+      say("speak Hindi");
+      await t.phase("speaking");
+      expect(t.session.getState().heardLanguage).toBe("hi-IN");
+      expect(t.session.spokenLanguage).toBe("hi-IN");
+    });
   });
 
   it("shows the array the backend sends", async () => {

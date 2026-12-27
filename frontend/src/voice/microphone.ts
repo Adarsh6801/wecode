@@ -15,63 +15,42 @@ export interface Microphone {
   close(): Promise<void>;
 }
 
-/** The real microphone, with voice detection (Silero) running on the device. */
+interface Opened {
+  vad: MicVAD;
+  stream: MediaStream;
+}
+
+/**
+ * The real microphone, with voice detection (Silero) running on the device.
+ * The whole app shares one, so moving between the screens and a session
+ * neither loads the detector again nor asks for permission again.
+ */
 export class BrowserMicrophone implements Microphone {
   mode: ListenMode = "conversation";
-  private vad?: MicVAD;
   private gate?: UtteranceGate;
-  private stream?: MediaStream;
+  private opened?: Promise<Opened>;
 
+  /** Once open, only changes who hears it. */
   async open(handlers: UtteranceHandlers): Promise<void> {
-    const gate = new UtteranceGate(handlers);
-    this.gate = gate;
-    // Asked for first, so the prompt appears without waiting for the model.
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-    this.stream = stream;
-    const { MicVAD } = await import("@ricky0123/vad-web");
-    const automatic = (action: () => void) => () => {
-      if (this.mode === "conversation") action();
-    };
-    this.vad = await MicVAD.new({
-      model: "v5",
-      baseAssetPath: "/vad/",
-      onnxWASMBasePath: "/vad/",
-      startOnLoad: false,
-      minSpeechMs: 250,
-      // How long a pause ends a turn: long enough to think mid-sentence.
-      redemptionMs: 900,
-      ortConfig: (ort) => {
-        ort.env.logLevel = "error";
-        // More threads need cross-origin isolation, and one is fast enough.
-        ort.env.wasm.numThreads = 1;
-      },
-      getStream: async () => stream,
-      // Keep the stream between turns, so the browser doesn't ask again.
-      pauseStream: async () => undefined,
-      resumeStream: async () => stream,
-      onFrameProcessed: (_, frame) => gate.frame(frame),
-      onSpeechStart: automatic(() => gate.speechMaybe()),
-      onVADMisfire: automatic(() => gate.misfire()),
-      onSpeechRealStart: automatic(() => gate.begin()),
-      onSpeechEnd: automatic(() => gate.end()),
-    });
+    this.gate = new UtteranceGate(handlers);
+    this.opened ??= this.load();
+    const { opened } = this;
+    try {
+      await opened;
+    } catch (error) {
+      if (this.opened === opened) this.opened = undefined;
+      throw error;
+    }
   }
 
   async resume(): Promise<void> {
     this.gate?.reset();
-    await this.vad?.start();
+    await (await this.opened)?.vad.start();
   }
 
   async pause(): Promise<void> {
     this.gate?.reset();
-    await this.vad?.pause();
+    await (await this.opened)?.vad.pause();
   }
 
   press(): void {
@@ -84,10 +63,76 @@ export class BrowserMicrophone implements Microphone {
 
   async close(): Promise<void> {
     this.gate?.reset();
+    const { opened } = this;
+    this.opened = undefined;
+    const open = await opened;
     try {
-      await this.vad?.destroy();
+      await open?.vad.destroy();
     } finally {
-      for (const track of this.stream?.getTracks() ?? []) track.stop();
+      for (const track of open?.stream.getTracks() ?? []) track.stop();
     }
   }
+
+  private async load(): Promise<Opened> {
+    // Asked for first, so the prompt appears without waiting for the model.
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    try {
+      const { MicVAD } = await import("@ricky0123/vad-web");
+      const automatic = (action: () => void) => () => {
+        if (this.mode === "conversation") action();
+      };
+      const vad = await MicVAD.new({
+        model: "v5",
+        baseAssetPath: "/vad/",
+        onnxWASMBasePath: "/vad/",
+        startOnLoad: false,
+        minSpeechMs: 250,
+        // How long a pause ends a turn: long enough to think mid-sentence.
+        redemptionMs: 900,
+        ortConfig: (ort) => {
+          ort.env.logLevel = "error";
+          // More threads need cross-origin isolation, and one is fast enough.
+          ort.env.wasm.numThreads = 1;
+        },
+        getStream: async () => stream,
+        // Keep the stream between turns, so the browser doesn't ask again.
+        pauseStream: async () => undefined,
+        resumeStream: async () => stream,
+        onFrameProcessed: (_, frame) => this.gate?.frame(frame),
+        onSpeechStart: automatic(() => this.gate?.speechMaybe()),
+        onVADMisfire: automatic(() => this.gate?.misfire()),
+        onSpeechRealStart: automatic(() => this.gate?.begin()),
+        onSpeechEnd: automatic(() => this.gate?.end()),
+      });
+      return { vad, stream };
+    } catch (error) {
+      for (const track of stream.getTracks()) track.stop();
+      throw error;
+    }
+  }
+}
+
+/** Lends the app's microphone to a session, which can't turn it off. */
+export function lend(microphone: Microphone): Microphone {
+  return {
+    get mode() {
+      return microphone.mode;
+    },
+    set mode(mode) {
+      microphone.mode = mode;
+    },
+    open: (handlers) => microphone.open(handlers),
+    resume: () => microphone.resume(),
+    pause: () => microphone.pause(),
+    press: () => microphone.press(),
+    release: () => microphone.release(),
+    close: () => microphone.pause(),
+  };
 }

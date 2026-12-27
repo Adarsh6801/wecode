@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Command, Reply, Voice } from "@/commands/commands";
+import { say } from "@/commands/say";
+import { useCommands } from "@/commands/use-commands";
 import { api } from "@/lib/api";
 import { languageName, type LanguageCode } from "@/lib/languages";
 import {
@@ -22,22 +25,47 @@ const MODES: { mode: Mode; title: string; detail: string }[] = [
 ];
 
 export function ProblemScreen({
+  voice,
   problem,
   language,
   initialMode,
   onBack,
   onStart,
+  onCommand,
 }: {
+  voice: Voice;
   problem: Problem;
   language: LanguageCode;
   initialMode: Mode;
   onBack(): void;
-  onStart(mode: Mode): void;
+  onStart(mode: Mode): Reply;
+  /** For commands that lead somewhere else. */
+  onCommand(command: Command): Reply | void;
 }) {
   const [details, setDetails] = useState<ProblemDetails>();
   const [failed, setFailed] = useState(false);
   const [inEnglish, setInEnglish] = useState(false);
   const [mode, setMode] = useState<Mode>(initialMode);
+
+  useCommands(voice, "problem", (command) => {
+    switch (command.do) {
+      case "start":
+        return onStart(mode);
+      case "practice_mode":
+        setMode("practice");
+        return { did: "Practice mode" };
+      case "interview_mode":
+        setMode("interview");
+        return { did: "Mock interview" };
+      case "read_problem":
+        return { audio: [say.statement(problem.slug, language)] };
+      case "go_back":
+        onBack();
+        return { did: "All problems" };
+      default:
+        return onCommand(command);
+    }
+  });
 
   useEffect(() => {
     let left = false;
@@ -85,30 +113,32 @@ export function ProblemScreen({
               {details.example}
             </p>
           )}
-          {details?.translation && (
-            <button
-              type="button"
-              onClick={() => setInEnglish(!inEnglish)}
-              className="min-h-11 self-start text-[13px] text-indigo underline"
-            >
-              {inEnglish
-                ? `Read in ${languageName(language)}`
-                : "Read in English"}
-            </button>
-          )}
           {details && !details.translation && language !== "en-IN" && (
             <p className="text-xs text-slate">
               Not available in {languageName(language)} right now.
             </p>
           )}
-          <a
-            href={leetcodeUrl(problem.slug)}
-            target="_blank"
-            rel="noreferrer"
-            className="py-1 text-[13px] text-indigo underline"
-          >
-            Full problem on LeetCode
-          </a>
+          <div className="flex flex-wrap gap-x-5">
+            {details?.translation && (
+              <button
+                type="button"
+                onClick={() => setInEnglish(!inEnglish)}
+                className="min-h-11 text-[13px] text-indigo underline"
+              >
+                {inEnglish
+                  ? `Read in ${languageName(language)}`
+                  : "Read in English"}
+              </button>
+            )}
+            <a
+              href={leetcodeUrl(problem.slug)}
+              target="_blank"
+              rel="noreferrer"
+              className="grid min-h-11 place-items-center text-[13px] text-indigo underline"
+            >
+              Full problem on LeetCode
+            </a>
+          </div>
         </div>
         <h2 className="text-xs font-semibold text-slate">
           How do you want to practise?

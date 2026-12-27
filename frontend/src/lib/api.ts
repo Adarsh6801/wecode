@@ -1,4 +1,5 @@
 import type { LanguageCode } from "./languages";
+import type { Command, Screen } from "@/commands/commands";
 import { learnerId } from "./learner";
 import type { Trace } from "@/trace/trace";
 import type {
@@ -47,6 +48,18 @@ export interface Score {
     number | null
   >;
 }
+
+export type TurnResult =
+  | {
+      learner: Turn;
+      tutor: Turn;
+      board?: Board;
+      ended: boolean;
+      /** Sent when the session ends. */
+      score?: Score;
+    }
+  /** They were talking to the app, so there is no turn. */
+  | { commands: Command[] };
 
 export interface SessionOptions {
   problemSlug: string;
@@ -99,15 +112,7 @@ export const api = {
   addTurn: (
     sessionId: string,
     turn: { text: string; language?: string; code?: string },
-  ) =>
-    post<{
-      learner: Turn;
-      tutor: Turn;
-      board?: Board;
-      ended: boolean;
-      /** Sent when the session ends. */
-      score?: Score;
-    }>(`/api/sessions/${sessionId}/turns`, turn),
+  ) => post<TurnResult>(`/api/sessions/${sessionId}/turns`, turn),
   /** Asks the tutor to wrap up. */
   finish: (sessionId: string) =>
     post<{ tutor: Turn; score: Score }>(
@@ -127,6 +132,9 @@ export const api = {
       `/api/sessions/${sessionId}/trace`,
       trace,
     ),
+  /** What the learner wants the app to do. None when nothing fits. */
+  readCommands: (text: string, screen: Screen) =>
+    post<{ commands: Command[] }>("/api/commands", { text, screen }),
   readPhoto: (sessionId: string, photo: Blob) => {
     const body = new FormData();
     body.set("photo", photo, "code.jpg");

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useCommands } from "@/commands/use-commands";
 import { shrinkPhoto } from "@/lib/shrink-photo";
 import type { VoiceSession } from "@/voice/voice-session";
+import { VoiceLine } from "./voice-line";
 
 type PhotoState = "idle" | "reading" | "read" | "empty" | "failed";
 
@@ -21,6 +23,13 @@ export function CodeSheet({ session }: { session: VoiceSession }) {
   const [photo, setPhoto] = useState<PhotoState>("idle");
 
   useEffect(() => dialog.current?.showModal(), []);
+  useCommands(session, "code", (command) => {
+    if (command.do === "close") dialog.current?.close();
+    else if (command.do === "check_code" && code.trim() && photo !== "reading")
+      void session.sendCode(code);
+    else return;
+    return {};
+  });
 
   async function read(file: File) {
     setPhoto("reading");
@@ -38,7 +47,7 @@ export function CodeSheet({ session }: { session: VoiceSession }) {
       ref={dialog}
       aria-label="Your code"
       onClose={() => session.closeCode()}
-      className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-3xl bg-panel p-5 text-white backdrop:bg-black/60"
+      className="sheet"
     >
       <form
         className="flex flex-col gap-3"
@@ -69,9 +78,13 @@ export function CodeSheet({ session }: { session: VoiceSession }) {
           onChange={(event) => setCode(event.target.value)}
           className="resize-none overflow-auto rounded-2xl border border-line bg-ink p-3.5 font-mono text-[13px] leading-relaxed whitespace-pre"
         />
-        <p role="status" className="min-h-4 text-xs text-amber-soft">
-          {PHOTO_MESSAGES[photo]}
-        </p>
+        {PHOTO_MESSAGES[photo] ? (
+          <p role="status" className="min-h-4 text-xs text-amber-soft">
+            {PHOTO_MESSAGES[photo]}
+          </p>
+        ) : (
+          <VoiceLine voice={session} screen="code" />
+        )}
         <div className="grid grid-cols-2 gap-2.5">
           <label
             className={`grid min-h-13 place-items-center rounded-2xl border border-line text-sm font-semibold focus-within:outline-2 focus-within:outline-amber-soft ${photo === "reading" ? "opacity-40" : "cursor-pointer"}`}

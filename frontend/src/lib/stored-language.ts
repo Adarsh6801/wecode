@@ -6,7 +6,8 @@ const subscribers = new Set<() => void>();
 /** Kept here too, for browsers that refuse storage. */
 let current: LanguageCode | undefined;
 
-function read(): LanguageCode | undefined {
+/** Undefined until the learner has picked a language on this device. */
+export function storedLanguage(): LanguageCode | undefined {
   if (current) return current;
   try {
     const saved = localStorage.getItem(KEY);
@@ -27,14 +28,13 @@ export function storeLanguage(language: LanguageCode): void {
   for (const subscriber of subscribers) subscriber();
 }
 
-/** Undefined until the learner has picked a language on this device. */
 export function useStoredLanguage(): LanguageCode | undefined {
   return useSyncExternalStore(
     (subscriber) => {
       subscribers.add(subscriber);
       return () => void subscribers.delete(subscriber);
     },
-    read,
+    storedLanguage,
     () => undefined,
   );
 }

@@ -40,7 +40,7 @@ export function VoiceControls({
   let control: ReactNode;
   if (phase === "speaking") {
     control = (
-      <RoundButton label={status} onClick={() => session.stopSpeaking()}>
+      <RoundButton label={status} onClick={() => session.stopPlaying()}>
         <StopIcon className="size-7" />
       </RoundButton>
     );

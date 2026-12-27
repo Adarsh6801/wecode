@@ -1,4 +1,13 @@
 import {
+  CommandRouter,
+  type Command,
+  type Reply,
+  type RunCommand,
+  type Screen,
+  type Voice,
+} from "@/commands/commands";
+import { say } from "@/commands/say";
+import {
   ApiError,
   type Api,
   type Board,
@@ -25,6 +34,7 @@ export type Phase =
 
 export type Notice =
   | "not_heard"
+  | "not_understood"
   | "mic_blocked"
   | "captions_failed"
   | "tutor_failed"
@@ -37,10 +47,12 @@ export interface VoiceState {
   muted: boolean;
   /** False when the learner has no microphone and types instead. */
   hasMic: boolean;
-  /** The code sheet is open, so listening waits. */
+  /** The code sheet is open. */
   codeOpen: boolean;
-  /** The code being traced. Listening waits for this too. */
+  /** The code being traced. */
   tracing?: string;
+  /** What they can say here is on screen. */
+  helpOpen: boolean;
   /** Whether turns show their English subtitle. */
   showEnglish: boolean;
   turns: Turn[];
@@ -60,7 +72,13 @@ export interface VoiceState {
 export interface VoiceDeps {
   api: Pick<
     Api,
-    "createSession" | "addTurn" | "finish" | "english" | "readPhoto" | "trace"
+    | "createSession"
+    | "addTurn"
+    | "finish"
+    | "english"
+    | "readPhoto"
+    | "trace"
+    | "readCommands"
   >;
   microphone: Microphone;
   player: Player;
@@ -73,14 +91,19 @@ let created = 0;
  * One spoken session: listen, caption, ask the tutor, speak the reply, listen
  * again. Holds no React or browser code, so it is tested with fakes.
  */
-export class VoiceSession {
+export class VoiceSession implements Voice {
   private state: VoiceState;
   private readonly subscribers = new Set<() => void>();
-  private sessionId = "";
+  /** Known once it has started. */
+  sessionId = "";
+  private readonly commands = new CommandRouter();
+  /** Goes up with each clip, so only the latest one ends the speaking. */
+  private clip = 0;
   private captions?: Captions;
   /** The learner has left. */
   private left = false;
   private wrappedUp = false;
+  private lastSaid: string[] = [];
   private clock?: ReturnType<typeof setTimeout>;
   /** Tells sessions apart on this page. */
   readonly id = (created += 1);
@@ -95,6 +118,7 @@ export class VoiceSession {
       muted: false,
       hasMic: true,
       codeOpen: false,
+      helpOpen: false,
       showEnglish: true,
       turns: [],
       caption: "",
@@ -104,6 +128,25 @@ export class VoiceSession {
 
   get mode() {
     return this.options.mode;
+  }
+
+  /** Whether the learner is using it without touching the screen. */
+  get handsFree() {
+    const { hasMic, muted, mode } = this.state;
+    return hasMic && !muted && mode === "conversation";
+  }
+
+  /** `session` itself is a layer too; other layers are the sheets over it. */
+  listen(screen: Screen, run: RunCommand): () => void {
+    return this.commands.listen(screen, run);
+  }
+
+  get screen(): Screen {
+    return this.commands.screen ?? "session";
+  }
+
+  setHelpOpen(helpOpen: boolean): void {
+    this.update({ helpOpen });
   }
 
   readonly getState = () => this.state;
@@ -149,7 +192,7 @@ export class VoiceSession {
             caption,
             heardLanguage: language ?? this.state.heardLanguage,
           }),
-        onFinal: (text, language) => this.heard(text, language),
+        onFinal: (text, language) => void this.heard(text, language),
         onError: () => this.ready("captions_failed"),
       });
     }
@@ -165,41 +208,31 @@ export class VoiceSession {
   openCode(): void {
     if (this.state.phase !== "ready") return;
     this.update({ codeOpen: true, notice: undefined });
-    void this.pauseMic();
   }
 
   closeCode(): void {
     this.update({ codeOpen: false });
-    if (this.state.phase === "ready") this.ready();
   }
 
   openTrace(code: string): void {
     if (this.state.phase !== "ready" && this.state.phase !== "ended") return;
     this.update({ tracing: code, notice: undefined });
-    void this.pauseMic();
   }
 
   closeTrace(): void {
-    this.deps.player.stop();
     this.update({ tracing: undefined });
-    if (this.state.phase === "ready") this.ready();
   }
 
   /** Words for each step. None when that fails: the steps still show. */
   async explainTrace(code: string, { steps, problem }: Trace) {
-    const { heardLanguage: language } = this.state;
+    // Not the one last heard: a short command tells little about the language.
+    const language = this.spokenLanguage;
     return this.deps.api
       .trace(this.sessionId, { code, language, steps, problem })
       .then(
         (said) => said.steps,
         () => [],
       );
-  }
-
-  sayStep(audio?: string): void {
-    this.deps.player.stop();
-    if (!audio || this.state.tracing === undefined) return;
-    this.deps.player.play([audio]).catch(() => undefined);
   }
 
   readPhoto(photo: Blob): Promise<string> {
@@ -210,7 +243,7 @@ export class VoiceSession {
 
   /** Asks the tutor to check code. */
   async sendCode(code: string): Promise<void> {
-    if (this.state.phase !== "ready" || !code.trim()) return;
+    if (!code.trim() || !this.interrupt()) return;
     this.update({ codeOpen: false });
     await this.answer({ text: "Please check my code.", code });
   }
@@ -220,11 +253,13 @@ export class VoiceSession {
     void this.addEnglish();
   }
 
-  /** Sends a typed answer, for when talking isn't possible. */
+  /** Takes typed words as if they were said. */
   async type(text: string): Promise<void> {
-    if (this.state.phase !== "ready" || !text.trim()) return;
+    if (!text.trim() || !this.interrupt()) return;
+    this.update({ phase: "thinking" });
     await this.pauseMic();
-    await this.answer({ text: text.trim() });
+    if (this.screen === "session") await this.answer({ text: text.trim() });
+    else await this.sheetCommand(text.trim(), this.screen);
   }
 
   setMode(mode: ListenMode): void {
@@ -251,8 +286,8 @@ export class VoiceSession {
     if (this.state.mode === "hold") this.deps.microphone.release();
   }
 
-  /** Cuts the tutor off. */
-  stopSpeaking(): void {
+  /** Cuts off whatever is being said. */
+  stopPlaying(): void {
     this.deps.player.stop();
   }
 
@@ -263,7 +298,7 @@ export class VoiceSession {
 
   /** Asks the tutor to wrap up now. */
   async finish(): Promise<void> {
-    if (this.state.phase !== "ready") return;
+    if (!this.interrupt()) return;
     this.update({ phase: "thinking", codeOpen: false, notice: undefined });
     await this.pauseMic();
     try {
@@ -279,6 +314,7 @@ export class VoiceSession {
 
   /** Leaves without a summary. */
   end(): void {
+    if (this.left) return;
     this.left = true;
     clearTimeout(this.clock);
     this.deps.player.stop();
@@ -299,11 +335,75 @@ export class VoiceSession {
     void this.pauseMic();
   }
 
-  private heard(text: string, language?: string): void {
+  private async heard(text: string, language?: string): Promise<void> {
     // The backend may end a very long utterance before the microphone does.
     void this.pauseMic();
-    if (text) void this.answer({ text, language });
-    else this.ready("not_heard");
+    if (!text) this.ready("not_heard");
+    else if (this.screen === "session") await this.answer({ text, language });
+    else await this.sheetCommand(text, this.screen);
+  }
+
+  /** Over a sheet, nothing they say is an answer for the tutor. */
+  private async sheetCommand(text: string, screen: Screen): Promise<void> {
+    this.update({ phase: "thinking", caption: text });
+    const { commands } = await this.deps.api
+      .readCommands(text, screen)
+      .catch(() => ({ commands: [] }));
+    // A tap may have closed the sheet or started something meanwhile.
+    if (this.left || this.state.phase !== "thinking") return;
+    if (commands.length > 0) this.run(commands);
+    else this.ready("not_understood");
+  }
+
+  private run(commands: Command[]): void {
+    // Ready, so that a command can start the next thing.
+    this.update({
+      phase: "ready",
+      caption: "",
+      notice: undefined,
+      helpOpen: false,
+      heardLanguage: this.spokenLanguage,
+    });
+    const { clip } = this;
+    const audio: string[] = [];
+    let missed = false;
+    for (const command of commands) {
+      const reply = this.runOne(command);
+      if (reply) audio.push(...(reply.audio ?? []));
+      else missed = true;
+    }
+    if (this.state.phase !== "ready" || clip !== this.clip) return;
+    if (audio.length > 0) void this.play(audio);
+    else this.ready(missed ? "not_understood" : undefined);
+  }
+
+  /** Undefined when there is nothing to do it to right now. */
+  private runOne(command: Command): Reply | void {
+    const { player } = this.deps;
+    switch (command.do) {
+      case "help":
+        this.update({ helpOpen: true });
+        return {
+          audio: [say.phrase(`help_${this.screen}`, this.spokenLanguage)],
+        };
+      case "slower":
+      case "faster":
+        player.changeRate(command.do);
+        return { audio: this.lastSaid };
+      case "repeat":
+        return { audio: this.lastSaid };
+      case "mute":
+        this.setMuted(true);
+        return {};
+      default:
+        return this.commands.run(command);
+    }
+  }
+
+  /** The language the tutor last spoke, for what the app itself says. */
+  get spokenLanguage(): LanguageCode {
+    const last = this.state.turns.findLast(({ role }) => role === "tutor");
+    return last?.language ?? this.options.language;
   }
 
   private async answer(said: {
@@ -324,12 +424,18 @@ export class VoiceSession {
       ],
     });
     try {
-      const { learner, tutor, board, ended, score } =
-        await this.deps.api.addTurn(this.sessionId, said);
+      const result = await this.deps.api.addTurn(this.sessionId, said);
+      if ("commands" in result) {
+        this.update({ turns: this.state.turns.slice(0, -1) });
+        if (!this.left) this.run(result.commands);
+        return;
+      }
+      const { learner, tutor, board, ended, score } = result;
       // The saved turn replaces the one shown while waiting.
       this.update({
         turns: [...this.state.turns.slice(0, -1), learner, tutor],
-        heardLanguage: learner.language,
+        // Not the learner's, who may have asked for another one.
+        heardLanguage: tutor.language,
         board,
         score,
       });
@@ -354,7 +460,9 @@ export class VoiceSession {
     if (seconds === undefined || this.left) return;
     this.update({ endsAt: performance.now() + seconds * 1000 });
     // Someone still talking gets to finish: `ready` checks the time as well.
-    this.clock = setTimeout(() => void this.finish(), seconds * 1000);
+    this.clock = setTimeout(() => {
+      if (this.state.phase === "ready") void this.finish();
+    }, seconds * 1000);
   }
 
   /**
@@ -385,17 +493,39 @@ export class VoiceSession {
     });
   }
 
-  private async speak(turn: Turn): Promise<void> {
+  private speak({ audio }: Turn): Promise<void> {
+    return this.play(audio);
+  }
+
+  /** Speaks, with the microphone paused so it doesn't hear itself. */
+  async play(audio: string[]): Promise<void> {
     if (this.left) return;
-    // Paused while the tutor talks, so it doesn't hear itself.
+    const clip = (this.clip += 1);
+    this.lastSaid = audio;
     await this.pauseMic();
-    this.update({ phase: "speaking" });
+    if (clip !== this.clip || this.left) return;
+    this.captions?.cancel();
+    this.update({ phase: "speaking", caption: "" });
+    let notice = this.state.notice;
     try {
-      await this.deps.player.play(turn.audio);
-      this.ready(this.state.notice);
+      await this.deps.player.play(audio);
     } catch {
-      this.ready("audio_failed");
+      notice = "audio_failed";
     }
+    if (clip === this.clip) this.ready(notice);
+  }
+
+  /** Makes way for something the learner did while it listened or spoke. */
+  private interrupt(): boolean {
+    if (this.state.phase === "hearing") {
+      this.captions?.cancel();
+      this.update({ phase: "ready", caption: "" });
+    } else if (this.state.phase === "speaking" && !this.wrappedUp) {
+      this.clip += 1;
+      this.deps.player.stop();
+      this.update({ phase: "ready" });
+    }
+    return this.state.phase === "ready";
   }
 
   private ready(notice?: Notice): void {
@@ -412,8 +542,7 @@ export class VoiceSession {
       return;
     }
     if (!this.state.hasMic) return;
-    const { muted, codeOpen, tracing } = this.state;
-    if (muted || codeOpen || tracing !== undefined) void this.pauseMic();
+    if (this.state.muted) void this.pauseMic();
     else {
       this.deps.microphone.resume().catch(() => {
         this.update({ hasMic: false, notice: "mic_blocked" });

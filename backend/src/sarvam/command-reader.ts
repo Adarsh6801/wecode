@@ -141,6 +141,7 @@ const EXAMPLES: Partial<Record<Screen, string>> = {
 "graph problems காட்டு" → {"commands":[{"do":"search","value":"graphs"}]}
 "only hard ones" → {"commands":[{"do":"filter","value":"Hard"}]}`,
   session: `"code காட்டு" → {"commands":[{"do":"show_code","value":null}]}
+"code cut" (காட்டு, misheard) → {"commands":[{"do":"show_code","value":null}]}
 "എത്ര time ബാക്കി ഉണ്ട്" → {"commands":[{"do":"time_left","value":null}]}
 "மலையாளத்துல பேசு" → {"commands":[{"do":"set_language","value":"ml-IN"}]}
 "ரெண்டு loop போட்டு check பண்ணுவேன்" → {"commands":[]}
@@ -181,12 +182,22 @@ export class CommandReader {
       // The learner waits for this, and can say it again.
       timeoutMs: 3_000,
     });
-    const { commands } = reading.parse(JSON.parse(choices[0].message.content));
-    return commands.flatMap(({ do: said, value }): Command[] => {
-      const name = allowed.find((each) => each === said);
-      const command = name && toCommand(name, value ?? '');
-      return command ? [command] : [];
-    });
+    return parse(choices[0].message.content).flatMap(
+      ({ do: said, value }): Command[] => {
+        const name = allowed.find((each) => each === said);
+        const command = name && toCommand(name, value ?? '');
+        return command ? [command] : [];
+      },
+    );
+  }
+}
+
+/** A reply that got cut off is no command, so the app asks them to say it again. */
+function parse(reply: string): z.infer<typeof reading>['commands'] {
+  try {
+    return reading.parse(JSON.parse(reply)).commands;
+  } catch {
+    return [];
   }
 }
 
@@ -246,7 +257,10 @@ function instructions(screen: Screen, allowed: readonly CommandName[]): string {
   }
   if (allowed.includes('open_problem')) {
     const titles = PROBLEM_LIST.map(({ title }) => title);
-    lines.push(`Problems: ${titles.join('; ')}.`);
+    lines.push(
+      `Problems: ${titles.join('; ')}.`,
+      'Titles are often misheard as words that sound alike, in any script. Match by sound first: "to some", "too sum" and "டூ சம்" are Two Sum, and "three some" is 3Sum. Only choose a title with other words in it if they said those words. When what they said fits two titles equally well, always give both.',
+    );
   }
   const example = `"help" → {"commands":[{"do":"help","value":null}]}
 "nice weather today" → {"commands":[]}`;

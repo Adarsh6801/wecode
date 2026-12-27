@@ -2,11 +2,16 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import type { Commander } from "@/commands/commander";
+import type { Command, Reply, Voice } from "@/commands/commands";
+import { say } from "@/commands/say";
+import { useCommands } from "@/commands/use-commands";
 import type { Turn, Verdict } from "@/lib/api";
 import { languageName } from "@/lib/languages";
 import type { Problem } from "@/lib/problems";
@@ -15,12 +20,15 @@ import { ArrayBoard } from "./array-board";
 import { CodeSheet } from "./code-sheet";
 import { Countdown } from "./countdown";
 import { EndDialog } from "./end-dialog";
+import { HelpSheet } from "./help-sheet";
 import { BackIcon, ReplayIcon } from "./icons";
 import { SummaryScreen } from "./summary-screen";
 import { TraceSheet } from "./trace-sheet";
+import { VoiceBar } from "./voice-bar";
 import { VoiceControls } from "./voice-controls";
 
 const NOTICES: Record<Notice, string> = {
+  not_understood: "I can’t do that here. Say “help” to see what you can say.",
   not_heard: "I didn’t catch that. Try again.",
   mic_blocked:
     "The microphone is blocked. Allow it in your browser settings and start again, or type your answers.",
@@ -43,21 +51,29 @@ const VERDICTS: Partial<Record<Verdict, { label: string; className: string }>> =
 
 export function SessionScreen({
   session,
+  commander,
   problem,
   next,
+  onEnded,
   onLeave,
   onAgain,
   onNext,
-  onAnother,
+  onHome,
+  onCommand,
 }: {
   session: VoiceSession;
+  /** Listens once the session is over. */
+  commander: Commander;
   problem: Problem;
   /** The next problem still to solve. */
   next?: Problem;
+  onEnded(): void;
   onLeave(): void;
-  onAgain(): void;
-  onNext(): void;
-  onAnother(): void;
+  onAgain(): Reply;
+  onNext(): Reply | void;
+  onHome(): void;
+  /** For commands that lead somewhere else. */
+  onCommand(command: Command): Reply | void;
 }) {
   const state = useSyncExternalStore(
     session.subscribe,
@@ -72,12 +88,71 @@ export function SessionScreen({
     problem.args !== undefined &&
     (phase === "ended" || (phase === "ready" && session.mode === "practice"));
 
+  const over = phase === "ended";
+  const voice: Voice = over ? commander : session;
+  const lastWords = turns.at(-1);
+  const lastCode = turns.findLast(({ code }) => code !== undefined)?.code;
+
+  const ended = useEffectEvent(onEnded);
+  useEffect(() => {
+    if (over) ended();
+  }, [over]);
+
   const [reading, setReading] = useState(false);
   const [ending, setEnding] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [turns, caption, phase, reading]);
+
+  useCommands(voice, over ? "summary" : "session", (command) => {
+    const { spokenLanguage: language } = session;
+    switch (command.do) {
+      case "trace":
+        if (!lastCode || !problem.args) return;
+        if (!over && session.mode === "interview") return;
+        session.openTrace(lastCode);
+        return {};
+      case "show_code":
+        session.openCode();
+        return {};
+      case "time_left":
+        return { audio: [say.timeLeft(session.sessionId, language)] };
+      case "end_session":
+        setEnding(true);
+        return { audio: [say.phrase("confirm_end", language)] };
+      case "read_score":
+        return { audio: [say.score(session.sessionId, language)] };
+      case "practise_again":
+        return onAgain();
+      case "next_problem":
+        return onNext();
+      case "read_conversation":
+        setReading(true);
+        return { did: "The conversation" };
+      case "close":
+      case "go_back":
+        if (reading) setReading(false);
+        else if (over) onLeave();
+        else return;
+        return {};
+      case "go_home":
+        if (over) return onCommand(command);
+        setEnding(true);
+        return { audio: [say.phrase("confirm_end", language)] };
+      default:
+        return onCommand(command);
+    }
+  });
+
+  const traceSheet = state.tracing !== undefined && problem.args && (
+    <TraceSheet
+      session={session}
+      voice={voice}
+      code={state.tracing}
+      args={problem.args}
+    />
+  );
 
   if (phase === "failed") {
     return (
@@ -100,23 +175,26 @@ export function SessionScreen({
   }
 
   if (state.score && !reading) {
-    const lastWords = turns.at(-1);
     return (
-      <SummaryScreen
-        problem={problem}
-        mode={session.mode}
-        score={state.score}
-        lastWords={lastWords}
-        showEnglish={state.showEnglish}
-        speaking={phase === "speaking"}
-        next={next}
-        onReplay={() => lastWords && void session.replay(lastWords)}
-        onStop={() => session.stopSpeaking()}
-        onRead={() => setReading(true)}
-        onAgain={onAgain}
-        onNext={onNext}
-        onHome={onAnother}
-      />
+      <>
+        <SummaryScreen
+          problem={problem}
+          mode={session.mode}
+          score={state.score}
+          lastWords={lastWords}
+          showEnglish={state.showEnglish}
+          speaking={phase === "speaking"}
+          next={next}
+          onReplay={() => lastWords && void voice.play(lastWords.audio)}
+          onStop={() => session.stopPlaying()}
+          onRead={() => setReading(true)}
+          onAgain={onAgain}
+          onNext={onNext}
+          onHome={onHome}
+        />
+        {over && <VoiceBar commander={commander} />}
+        {traceSheet}
+      </>
     );
   }
 
@@ -193,7 +271,7 @@ export function SessionScreen({
             }
             onReplay={
               phase === "ready" || phase === "ended"
-                ? () => void session.replay(turn)
+                ? () => void voice.play(turn.audio)
                 : undefined
             }
           />
@@ -221,11 +299,13 @@ export function SessionScreen({
       >
         {notice && NOTICES[notice]}
       </p>
-      {phase === "ended" ? (
+      {phase === "ended" && reading ? (
+        <VoiceBar commander={commander} />
+      ) : phase === "ended" ? (
         <footer className="flex flex-col gap-2.5 border-t border-hairline px-5 pt-4 pb-6">
           <button
             type="button"
-            onClick={onAnother}
+            onClick={onHome}
             className="min-h-13 rounded-2xl bg-amber font-bold text-ink"
           >
             Choose another problem
@@ -242,16 +322,18 @@ export function SessionScreen({
         <VoiceControls session={session} state={state} />
       )}
       {state.codeOpen && <CodeSheet session={session} />}
-      {state.tracing !== undefined && problem.args && (
-        <TraceSheet
-          session={session}
-          code={state.tracing}
-          args={problem.args}
+      {traceSheet}
+      {state.helpOpen && (
+        <HelpSheet
+          screen={session.screen}
+          onSay={(words) => void session.type(words)}
+          onClose={() => session.setHelpOpen(false)}
         />
       )}
       {ending && phase !== "ended" && (
         <EndDialog
-          canFinish={phase === "ready"}
+          voice={session}
+          canFinish={phase !== "thinking" && phase !== "connecting"}
           onFinish={() => void session.finish()}
           onLeave={onLeave}
           onClose={() => setEnding(false)}

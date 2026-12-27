@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { Reply, Voice } from "@/commands/commands";
+import { useCommands } from "@/commands/use-commands";
 import { runCode } from "@/trace/run-code";
 import { toMoments, type Moment } from "@/trace/trace";
 import type { VoiceSession } from "@/voice/voice-session";
 import { ArrayBoard } from "./array-board";
+import { VoiceLine } from "./voice-line";
 
 interface Step extends Moment {
   audio?: string;
@@ -15,10 +18,13 @@ type Progress = "running" | "explaining" | "failed" | Step[];
 /** Steps through what the learner's own code really did on the example. */
 export function TraceSheet({
   session,
+  voice,
   code,
   args,
 }: {
   session: VoiceSession;
+  /** Who speaks and listens: the session, or the app once it is over. */
+  voice: Voice;
   code: string;
   args: string;
 }) {
@@ -42,28 +48,52 @@ export function TraceSheet({
           ...said[index],
         }));
         setProgress(steps);
-        session.sayStep(steps[0]?.audio);
+        if (steps[0]?.audio) void voice.play([steps[0].audio]);
       } catch {
         if (!abort.signal.aborted) setProgress("failed");
       }
     })();
     return () => abort.abort();
-  }, [session, code, args]);
+  }, [session, voice, code, args]);
 
   const steps = typeof progress === "string" ? [] : progress;
   const step = steps[at];
 
-  function go(to: number) {
+  /** Moves to a step, and gives back what to say about it. */
+  function show(to: number): Reply {
     setAt(to);
-    session.sayStep(steps[to].audio);
+    const { audio } = steps[to];
+    return { audio: audio ? [audio] : [] };
   }
+
+  function go(to: number) {
+    const { audio } = show(to);
+    if (audio?.length) void voice.play(audio);
+    else voice.stopPlaying();
+  }
+
+  useCommands(voice, "trace", (command) => {
+    if (command.do === "close") {
+      dialog.current?.close();
+      return {};
+    }
+    if (steps.length === 0) return;
+    if (command.do === "next_step") {
+      return show(Math.min(at + 1, steps.length - 1));
+    }
+    if (command.do === "previous_step") return show(Math.max(at - 1, 0));
+    if (command.do === "restart") return show(0);
+  });
 
   return (
     <dialog
       ref={dialog}
       aria-label="Trace your code"
-      onClose={() => session.closeTrace()}
-      className="mx-auto mt-auto mb-0 max-h-[94dvh] w-full max-w-md rounded-t-3xl bg-panel p-5 text-white backdrop:bg-black/60"
+      onClose={() => {
+        voice.stopPlaying();
+        session.closeTrace();
+      }}
+      className="sheet"
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-center">
@@ -122,6 +152,7 @@ export function TraceSheet({
             </button>
           </div>
         )}
+        {step && <VoiceLine voice={voice} screen="trace" />}
       </div>
     </dialog>
   );

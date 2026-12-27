@@ -150,6 +150,8 @@ export async function startFakeSarvam(port = 0): Promise<FakeSarvam> {
 
   const sockets = new WebSocketServer({ noServer: true });
   http.on('upgrade', (request, socket, head) => {
+    // The other side may reset a connection that was refused.
+    socket.on('error', () => undefined);
     if (
       fake.fail.realtime === 'refuse' ||
       !request.headers['api-subscription-key']

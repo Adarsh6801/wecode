@@ -7,6 +7,20 @@ export interface Player {
   /** Plays clips in order. Resolves when done or stopped. */
   play(paths: string[]): Promise<void>;
   stop(): void;
+  /** For everything said from now on, and remembered on this device. */
+  changeRate(change: "slower" | "faster"): void;
+}
+
+const RATES = [0.7, 0.85, 1, 1.15, 1.3];
+const RATE_KEY = "wecode-rate";
+
+function savedRate(): number {
+  try {
+    const saved = Number(localStorage.getItem(RATE_KEY));
+    return RATES.includes(saved) ? saved : 1;
+  } catch {
+    return 1;
+  }
 }
 
 const SILENCE =
@@ -14,8 +28,14 @@ const SILENCE =
 
 export class AudioPlayer implements Player {
   /** One element for everything: iOS unlocks elements one at a time. */
-  private readonly element = new Audio();
+  private audio?: HTMLAudioElement;
   private abort?: AbortController;
+  private rate = savedRate();
+
+  /** Made when first needed, since the server renders this page too. */
+  private get element(): HTMLAudioElement {
+    return (this.audio ??= new Audio());
+  }
 
   unlock(): void {
     this.element.src = SILENCE;
@@ -46,6 +66,16 @@ export class AudioPlayer implements Player {
     this.element.pause();
   }
 
+  changeRate(change: "slower" | "faster"): void {
+    const at = RATES.indexOf(this.rate) + (change === "slower" ? -1 : 1);
+    this.rate = RATES[Math.min(RATES.length - 1, Math.max(0, at))];
+    try {
+      localStorage.setItem(RATE_KEY, String(this.rate));
+    } catch {
+      // Storage is blocked, so the pace lasts until the page closes.
+    }
+  }
+
   private async playClip(clip: Blob, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
     const { element } = this;
@@ -63,6 +93,8 @@ export class AudioPlayer implements Player {
         signal.addEventListener("abort", () => resolve(), options);
       });
       element.src = url;
+      // Set after the source, which puts it back to normal.
+      element.playbackRate = this.rate;
       await Promise.all([element.play(), finished]);
     } finally {
       listeners.abort();

@@ -50,6 +50,14 @@ describe('SaarasListener', () => {
     listener.close();
   });
 
+  it('expects a language when told one, in the code realtime uses', async () => {
+    const listener = saaras.listen(() => undefined, { language: 'od-IN' });
+    await say(listener);
+    const { searchParams } = new URL(fake.requests[0].path, fake.url);
+    expect(searchParams.get('language_code')).toBe('or-IN');
+    listener.close();
+  });
+
   it('asks for automatic language detection and manual turns', async () => {
     const listener = listen();
     await say(listener);

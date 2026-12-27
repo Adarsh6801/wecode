@@ -46,6 +46,16 @@ const MAX_TRACES = 5;
 /** Earlier answers shown to Prism, for ideas given in pieces. */
 const EARLIER_ANSWERS = 2;
 
+/**
+ * Undefined when it can't be told. A word or two like "hashmap" or "ஆமா" is
+ * often heard as English, which mustn't switch the lesson to English.
+ */
+function languageOf({ text, language }: { text: string; language?: string }) {
+  const heard = toSpokenLanguage(language);
+  const short = text.trim().split(/\s+/).length <= 3;
+  return heard === 'en-IN' && short ? undefined : heard;
+}
+
 /** For a request that has nothing to do with the problem. */
 const NOT_AN_ANSWER: Judgement = {
   verdict: 'not_an_answer',
@@ -133,7 +143,7 @@ export class SessionsService {
     const session = await this.findOpen(id);
     const { mode } = session;
     const problem = this.problemOf(session);
-    const spokenIn = toSpokenLanguage(said.language) ?? session.language;
+    const spokenIn = languageOf(said) ?? session.language;
     const learner: Turn = {
       role: 'learner',
       text: said.text,

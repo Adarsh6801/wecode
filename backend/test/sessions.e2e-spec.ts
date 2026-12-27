@@ -410,6 +410,17 @@ describe('voice sessions (e2e)', () => {
     expect((await say(sessionId, { code: CODE })).tutor.index).toBe(4);
   });
 
+  it('stays in the language when a word or two sounds English', async () => {
+    const { sessionId } = await createSession();
+    const short = await say(sessionId, { text: 'Hashmap.', language: 'en-IN' });
+    expect(short.tutor).toMatchObject({ language: 'ta-IN' });
+    const long = await say(sessionId, {
+      text: 'I would keep the numbers in a dictionary',
+      language: 'en-IN',
+    });
+    expect(long.tutor).toMatchObject({ language: 'en-IN' });
+  });
+
   it('switches language when asked, without counting it as an answer', async () => {
     const { sessionId } = await createSession();
     fake.commands = [[command({ do: 'set_language', value: 'ml-IN' })]];
