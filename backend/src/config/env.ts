@@ -8,6 +8,8 @@ const envSchema = z.object({
   SARVAM_BASE_URL: z.url().default('https://api.sarvam.ai'),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/wecode'),
   PORT: z.coerce.number().int().positive().default(4000),
+  VISITOR_HOURLY_LIMIT: z.coerce.number().int().positive().default(2000),
+  DAILY_LIMIT: z.coerce.number().int().positive().default(20_000),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:3000')

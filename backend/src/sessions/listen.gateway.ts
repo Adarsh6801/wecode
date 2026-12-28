@@ -13,6 +13,11 @@ import type { Env } from '../config/env.js';
 import { LANGUAGE_CODES } from '../languages/languages.js';
 import { COMMAND_TERMS } from '../sarvam/keyterms.js';
 import { Saaras, type ListenOptions } from '../sarvam/saaras.js';
+import {
+  UsageService,
+  visitorOf,
+  type LimitCode,
+} from '../usage/usage.service.js';
 import { SessionsService } from './sessions.service.js';
 
 const PATH = /^\/api\/sessions\/([0-9a-f-]{36})\/listen$/;
@@ -27,7 +32,7 @@ type ClientMessage = { type: 'start' } | { type: 'stop' };
 
 export type ListenMessage =
   | { type: 'partial' | 'final'; text: string; language?: string }
-  | { type: 'error' };
+  | { type: 'error'; code?: LimitCode };
 
 /**
  * Live captions: /api/sessions/:id/listen, or /api/listen for commands.
@@ -53,6 +58,7 @@ export class ListenGateway
     private readonly config: ConfigService<Env, true>,
     private readonly sessions: SessionsService,
     private readonly saaras: Saaras,
+    private readonly usage: UsageService,
   ) {}
 
   onApplicationBootstrap() {
@@ -98,12 +104,13 @@ export class ListenGateway
     this.server.handleUpgrade(request, socket, head, (client) =>
       this.serve(
         client,
+        visitorOf(request),
         forCommands ? { keyterms: COMMAND_TERMS, language } : {},
       ),
     );
   }
 
-  private serve(client: WebSocket, options: ListenOptions) {
+  private serve(client: WebSocket, visitor: string, options: ListenOptions) {
     const send = (message: ListenMessage) => {
       if (client.readyState === client.OPEN)
         client.send(JSON.stringify(message));
@@ -136,8 +143,11 @@ export class ListenGateway
         return;
       }
       const message = parse(data);
-      if (message?.type === 'start' && !listener.active) listener.start();
-      else if (message?.type === 'stop') void finish();
+      if (message?.type === 'start' && !listener.active) {
+        const code = this.usage.count(visitor);
+        if (code) send({ type: 'error', code });
+        else listener.start();
+      } else if (message?.type === 'stop') void finish();
     });
     client.on('error', () => undefined);
     client.on('close', () => listener.close());

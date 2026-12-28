@@ -18,6 +18,7 @@ import {
 } from "@/lib/problems";
 import { DifficultyPill, ScorePill } from "./pills";
 import { Stats, WeekMap } from "./progress";
+import { Waking } from "./waking";
 
 const DIFFICULTIES: Difficulty[] = ["Easy", "Medium", "Hard"];
 
@@ -197,7 +198,7 @@ export function HomeScreen({
       )}
       {!problems && !failed && (
         <p role="status" className="text-sm text-slate">
-          Loading problems…
+          Loading problems… <Waking />
         </p>
       )}
 

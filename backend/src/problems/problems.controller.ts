@@ -6,6 +6,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { toSpokenLanguage } from '../languages/languages.js';
+import { Free } from '../usage/usage.guard.js';
 import { findProblem, PROBLEMS } from './problems.js';
 import { ProblemsService } from './problems.service.js';
 
@@ -14,6 +15,7 @@ export class ProblemsController {
   constructor(private readonly problems: ProblemsService) {}
 
   @Get()
+  @Free()
   list() {
     return { problems: PROBLEMS };
   }

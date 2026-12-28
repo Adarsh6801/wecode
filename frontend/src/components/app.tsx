@@ -73,6 +73,15 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", hide);
   }, [commander]);
 
+  useEffect(() => {
+    // The host puts an idle server to sleep after 15 minutes, which must not
+    // happen to someone who is thinking or reading.
+    const awake = setInterval(() => {
+      if (!document.hidden) api.health().catch(() => undefined);
+    }, 10 * 60_000);
+    return () => clearInterval(awake);
+  }, []);
+
   function open(chosen: Problem, mode: Mode = "practice"): Reply {
     // Ended here and not when React gets to it, so it can't cut off what the
     // next screen says.
@@ -242,13 +251,17 @@ function useProblems() {
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
-    api.problems().then(
-      (loaded) => {
-        setProblems(loaded.problems);
-        setFailed(false);
-      },
-      () => setFailed(true),
-    );
+    // Tried twice, since waking the server can outlast the first request.
+    api
+      .problems()
+      .catch(api.problems)
+      .then(
+        (loaded) => {
+          setProblems(loaded.problems);
+          setFailed(false);
+        },
+        () => setFailed(true),
+      );
   }, []);
   useEffect(load, [load]);
 

@@ -12,7 +12,7 @@ import type { Commander } from "@/commands/commander";
 import type { Command, Reply, Voice } from "@/commands/commands";
 import { say } from "@/commands/say";
 import { useCommands } from "@/commands/use-commands";
-import type { Turn, Verdict } from "@/lib/api";
+import { LIMITS, type Turn, type Verdict } from "@/lib/api";
 import { languageName } from "@/lib/languages";
 import type { Problem } from "@/lib/problems";
 import type { Notice, VoiceSession } from "@/voice/voice-session";
@@ -24,6 +24,7 @@ import { HelpSheet } from "./help-sheet";
 import { BackIcon, ReplayIcon } from "./icons";
 import { SummaryScreen } from "./summary-screen";
 import { TraceSheet } from "./trace-sheet";
+import { Waking } from "./waking";
 import { VoiceBar } from "./voice-bar";
 import { VoiceControls } from "./voice-controls";
 
@@ -35,7 +36,7 @@ const NOTICES: Record<Notice, string> = {
   captions_failed: "Something went wrong while listening. Say that again.",
   tutor_failed: "The tutor couldn’t answer. Say that again in a moment.",
   audio_failed: "Audio is unavailable. You can still read the reply.",
-  out_of_credits: "The demo is paused: its Sarvam credits have run out.",
+  ...LIMITS,
 };
 
 /** Shown on the learner's answers. Anything else said gets no label. */
@@ -158,7 +159,9 @@ export function SessionScreen({
     return (
       <div className="flex grow flex-col items-center justify-center gap-5 px-8 text-center">
         <p className="leading-normal text-soft">
-          WeCode can’t reach its server. Check your connection and try again.
+          {notice
+            ? NOTICES[notice]
+            : "WeCode can’t reach its server. Check your connection and try again."}
         </p>
         <button
           type="button"
@@ -297,7 +300,7 @@ export function SessionScreen({
         role="status"
         className="min-h-5 px-6 text-center text-xs text-amber-soft"
       >
-        {notice && NOTICES[notice]}
+        {notice ? NOTICES[notice] : phase === "connecting" && <Waking />}
       </p>
       {phase === "ended" && reading ? (
         <VoiceBar commander={commander} />

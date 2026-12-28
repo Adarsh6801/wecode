@@ -73,6 +73,24 @@ export class ApiError extends Error {
   }
 }
 
+/** Reasons that trying again right away won't help. */
+export const LIMITS = {
+  out_of_credits: "The demo is paused: its Sarvam credits have run out.",
+  visitor_limit:
+    "You’ve used WeCode a lot this hour. Take a short break and try again.",
+  daily_limit:
+    "WeCode has reached its limit for today. It opens again at midnight, India time.",
+};
+
+export type Limit = keyof typeof LIMITS;
+
+const asLimit = (code?: string) =>
+  code !== undefined && code in LIMITS ? (code as Limit) : undefined;
+
+/** The limit that made a request fail, if one did. */
+export const limitOf = (error: unknown) =>
+  asLimit(error instanceof ApiError ? error.code : undefined);
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(API_URL + path, {
     ...init,
@@ -95,6 +113,7 @@ const post = <T>(path: string, body: object) =>
   });
 
 export const api = {
+  health: () => request<{ status: string }>("/api/health"),
   problems: () => request<{ problems: Problem[] }>("/api/problems"),
   problem: (slug: string, language: LanguageCode) =>
     request<ProblemDetails>(`/api/problems/${slug}?language=${language}`),

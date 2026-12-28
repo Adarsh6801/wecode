@@ -6,6 +6,7 @@ import { validateEnv, type Env } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
 import { ProblemsModule } from './problems/problems.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
+import { UsageModule } from './usage/usage.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { SessionsModule } from './sessions/sessions.module.js';
         serverSelectionTimeoutMS: 5000,
       }),
     }),
+    UsageModule,
     ProblemsModule,
     SessionsModule,
     CommandsModule,

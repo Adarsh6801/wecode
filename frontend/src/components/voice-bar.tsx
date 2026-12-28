@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { Commander, CommanderState } from "@/commands/commander";
 import { HELP } from "@/commands/commands";
+import { LIMITS } from "@/lib/api";
 import { HelpSheet } from "./help-sheet";
 import { MicIcon, StopIcon } from "./icons";
 
@@ -10,6 +11,7 @@ const NOTICES: Record<NonNullable<CommanderState["notice"]>, string> = {
   mic_blocked:
     "The microphone is blocked. Allow it in your browser settings, or use the buttons.",
   not_understood: "I didn’t get that. Try one of these:",
+  ...LIMITS,
   failed: "That didn’t work. Check your connection and say it again.",
 };
 

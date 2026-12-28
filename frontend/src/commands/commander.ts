@@ -1,4 +1,4 @@
-import type { Api } from "@/lib/api";
+import { limitOf, type Api, type Limit } from "@/lib/api";
 import type { LanguageCode } from "@/lib/languages";
 import type { CaptionHandlers, Captions } from "@/voice/captions";
 import type { Microphone } from "@/voice/microphone";
@@ -21,7 +21,7 @@ export interface CommanderState {
   caption: string;
   /** What the app just did. */
   did?: string;
-  notice?: "mic_blocked" | "not_understood" | "failed";
+  notice?: "mic_blocked" | "not_understood" | "failed" | Limit;
   helpOpen: boolean;
   screen?: Screen;
 }
@@ -104,7 +104,7 @@ export class Commander implements Voice {
     this.captions = createCaptions({
       onPartial: (caption) => this.update({ caption }),
       onFinal: (text) => void this.heard(text),
-      onError: () => this.ready("failed"),
+      onError: (limit) => this.ready(limit ?? "failed"),
     });
     this.ready();
   }
@@ -159,11 +159,14 @@ export class Commander implements Voice {
     const turn = (this.turn += 1);
     this.update({ phase: "thinking", caption: text });
     await this.pauseMic();
-    const found = await this.deps.api
-      .readCommands(text, screen)
-      .catch(() => undefined);
+    let found: { commands: Command[] };
+    try {
+      found = await this.deps.api.readCommands(text, screen);
+    } catch (error) {
+      if (turn === this.turn) this.ready(limitOf(error) ?? "failed");
+      return;
+    }
     if (turn !== this.turn) return;
-    if (!found) return this.ready("failed");
     if (found.commands.length === 0) return this.miss();
     this.misses = 0;
     this.update({

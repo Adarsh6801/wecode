@@ -1,10 +1,11 @@
-import { API_URL } from "@/lib/api";
+import { API_URL, type Limit } from "@/lib/api";
 
 export interface CaptionHandlers {
   onPartial(text: string, language?: string): void;
   /** `text` is blank when nothing was heard. */
   onFinal(text: string, language?: string): void;
-  onError(): void;
+  /** Says which limit was reached, if that is why. */
+  onError(limit?: Limit): void;
 }
 
 /** What a voice session needs to turn speech into text. */
@@ -19,7 +20,7 @@ export interface Captions {
 
 type ServerMessage =
   | { type: "partial" | "final"; text: string; language?: string }
-  | { type: "error" };
+  | { type: "error"; code?: Limit };
 
 /** Longer than the backend needs, its own fallback included. */
 const FINAL_TIMEOUT_MS = 40_000;
@@ -103,17 +104,18 @@ export class SocketCaptions implements Captions {
 
   private receive(message: ServerMessage): void {
     if (!this.busy) return;
-    if (message.type === "partial") {
+    if (message.type === "error") this.fail(message.code);
+    else if (message.type === "partial") {
       this.handlers.onPartial(message.text, message.language);
-    } else if (message.type === "final") {
+    } else {
       this.settle();
       this.handlers.onFinal(message.text, message.language);
-    } else this.fail();
+    }
   }
 
-  private fail(): void {
+  private fail(limit?: Limit): void {
     this.settle();
-    this.handlers.onError();
+    this.handlers.onError(limit);
   }
 
   private settle(): void {

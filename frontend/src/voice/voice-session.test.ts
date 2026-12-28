@@ -228,6 +228,12 @@ describe("VoiceSession", () => {
     t.api.createSession.mockRejectedValueOnce(new Error("offline"));
     await t.session.start();
     expect(t.session.getState().phase).toBe("failed");
+    t.api.createSession.mockRejectedValueOnce(new ApiError("daily_limit"));
+    await t.session.start();
+    expect(t.session.getState()).toMatchObject({
+      phase: "failed",
+      notice: "daily_limit",
+    });
     expect(t.microphone.close).toHaveBeenCalled();
   });
 

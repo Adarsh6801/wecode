@@ -9,6 +9,8 @@ import {
 import { say } from "@/commands/say";
 import {
   ApiError,
+  limitOf,
+  type Limit,
   type Api,
   type Board,
   type Score,
@@ -39,7 +41,7 @@ export type Notice =
   | "captions_failed"
   | "tutor_failed"
   | "audio_failed"
-  | "out_of_credits";
+  | Limit;
 
 export interface VoiceState {
   phase: Phase;
@@ -177,10 +179,10 @@ export class VoiceSession implements Voice {
       this.sessionId = session.sessionId;
       greeting = session.tutor;
       this.startClock(session.secondsLeft);
-    } catch {
+    } catch (error) {
       await mic;
       await microphone.close().catch(() => undefined);
-      this.update({ phase: "failed" });
+      this.update({ phase: "failed", notice: limitOf(error) });
       return;
     }
     const hasMic = await mic;
@@ -193,7 +195,7 @@ export class VoiceSession implements Voice {
             heardLanguage: language ?? this.state.heardLanguage,
           }),
         onFinal: (text, language) => void this.heard(text, language),
-        onError: () => this.ready("captions_failed"),
+        onError: (limit) => this.ready(limit ?? "captions_failed"),
       });
     }
     this.update({
@@ -453,7 +455,7 @@ export class VoiceSession implements Voice {
     if (code === "session_ended") this.wrappedUp = true;
     // Not asked again by itself, or a failure would repeat without end.
     this.state = { ...this.state, endsAt: undefined };
-    this.ready(code === "out_of_credits" ? code : "tutor_failed");
+    this.ready(limitOf(error) ?? "tutor_failed");
   }
 
   private startClock(seconds?: number): void {

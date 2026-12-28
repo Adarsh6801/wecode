@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api";
 import type { CaptionHandlers } from "@/voice/captions";
 import type { ListenMode } from "@/voice/microphone";
 import type { UtteranceHandlers } from "@/voice/utterance-gate";
@@ -177,6 +178,9 @@ describe("Commander", () => {
       phase: "idle",
       notice: "failed",
     });
+    t.readCommands.mockRejectedValueOnce(new ApiError("visitor_limit"));
+    await t.commander.heard("anything");
+    expect(t.commander.getState().notice).toBe("visitor_limit");
   });
 });
 
