@@ -13,6 +13,8 @@ export class HealthController {
     if (this.mongo.readyState !== ConnectionStates.connected) {
       throw new ServiceUnavailableException({ status: 'error', mongo: 'down' });
     }
-    return { status: 'ok', mongo: 'up' };
+    // Render sets this, so a deploy can be checked from outside.
+    const version = process.env.RENDER_GIT_COMMIT?.slice(0, 7);
+    return { status: 'ok', mongo: 'up', version };
   }
 }
