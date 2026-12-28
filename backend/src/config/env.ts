@@ -10,6 +10,11 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   VISITOR_HOURLY_LIMIT: z.coerce.number().int().positive().default(2000),
   DAILY_LIMIT: z.coerce.number().int().positive().default(20_000),
+  TUTOR_VOICE_ID: z
+    .string()
+    .trim()
+    .transform((id) => id || undefined)
+    .optional(),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:3000')

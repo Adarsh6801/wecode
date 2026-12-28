@@ -22,6 +22,7 @@
     "import:problems": "node scripts/import-problems.mjs && prettier --write src/problems/problem-list.ts",
     "write:notes": "nest build && node scripts/write-auto-notes.mjs && prettier --write src/problems/auto-notes.ts",
     "check:sarvam": "nest build && node dist/check-sarvam.js",
+    "clone:voice": "nest build && node dist/clone-voice.js",
     "fake:sarvam": "node --experimental-strip-types test/fake-sarvam.ts"
   },
   "dependencies": {

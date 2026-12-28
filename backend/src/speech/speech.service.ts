@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { LanguageCode } from '../languages/languages.js';
 import { Bulbul } from '../sarvam/bulbul.js';
+import { ClonedVoice, MAX_CLONED_TEXT } from '../sarvam/cloned-voice.js';
 
 const MAX_CACHED = 200;
+
+/** How long Bulbul takes over after the cloned voice fails. */
+const CLONE_REST_MS = 5 * 60_000;
 
 /**
  * Speaks text, remembering recent audio in memory. Greetings and replays then
@@ -10,9 +14,14 @@ const MAX_CACHED = 200;
  */
 @Injectable()
 export class SpeechService {
+  private readonly logger = new Logger(SpeechService.name);
   private readonly cache = new Map<string, Promise<Buffer>>();
+  private restUntil = 0;
 
-  constructor(private readonly bulbul: Bulbul) {}
+  constructor(
+    private readonly bulbul: Bulbul,
+    private readonly cloned: ClonedVoice,
+  ) {}
 
   speak(text: string, language: LanguageCode): Promise<Buffer> {
     const key = `${language}:${text}`;
@@ -20,7 +29,7 @@ export class SpeechService {
     if (audio) {
       this.cache.delete(key); // re-added below as the most recent
     } else {
-      audio = this.bulbul.speak(text, language);
+      audio = this.generate(text, language);
       audio.catch(() => this.cache.delete(key));
     }
     this.cache.set(key, audio);
@@ -28,5 +37,25 @@ export class SpeechService {
       this.cache.delete(this.cache.keys().next().value!);
     }
     return audio;
+  }
+
+  /** The cloned voice when there is one, and Bulbul whenever it can't speak. */
+  private async generate(
+    text: string,
+    language: LanguageCode,
+  ): Promise<Buffer> {
+    const useClone =
+      this.cloned.voiceId &&
+      text.length <= MAX_CLONED_TEXT &&
+      Date.now() >= this.restUntil;
+    if (useClone) {
+      try {
+        return await this.cloned.speak(text, language);
+      } catch (error) {
+        this.restUntil = Date.now() + CLONE_REST_MS;
+        this.logger.warn(`Cloned voice failed, using Bulbul: ${String(error)}`);
+      }
+    }
+    return this.bulbul.speak(text, language);
   }
 }
