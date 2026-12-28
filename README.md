@@ -7,8 +7,16 @@ tutor answers with the next question instead of the answer.
 **[Try it live](https://wecode.devadarsh.xyz)** ·
 **[Watch the demo video](https://drive.google.com/file/d/10mDSQPAsJIpZOXlFMbPh9rQIruFLnHQY/view?usp=sharing)**
 
-The first visit can take up to a minute while the server wakes up. Use
-headphones or a quiet room, and allow the microphone.
+**In a hurry, or can't talk right now?** Pick a language and tap **Try the quick
+demo**. You only tap ready-made answers, and see the tutor follow a language
+switch, find a mistake in code, run it step by step and give a score.
+
+The first visit can take up to a minute while the server wakes up. To talk to
+it, use headphones or a quiet room, and allow the microphone.
+
+| Switching from Tamil to Malayalam | Finding the wrong line | Trace it with me | Score card to share |
+| --- | --- | --- | --- |
+| ![The learner answers in Malayalam and the tutor replies in Malayalam](docs/screens/switch.png) | ![The tutor points to line 5 of the learner's code](docs/screens/code.png) | ![The code runs step by step, with its variables](docs/screens/trace.png) | ![A score card for Two Sum](docs/screens/score-card.png) |
 
 Built for the Learn a New Skill track of the Sarvam Year-End Hackathon,
 December 25 to 30, 2026.
@@ -21,14 +29,15 @@ December 25 to 30, 2026.
   languages. "Help" shows what you can say on that screen.
 - **Score, streak and 12-week map**: each session is scored out of 5 on
   approach, complexity, communication and code, and the home screen shows your
-  streak and how much of each week you have solved.
+  streak and how much of each week you have solved. You can share your score as
+  a picture.
 - **Problem library**: 141 problems over 12 weeks, with search. The tutor can
   teach all of them: 14 from notes written by hand, and 127 from automatic
   notes, which are labelled in the app.
 - **Problem statements in your language**, with the English one tap away.
 - **Practice** goes from idea to time complexity to code to a spoken summary.
-  Help grows with each miss, and the answer comes only if you ask twice or stay
-  stuck.
+  Help grows with each miss or request: a small hint, a bigger one, and only
+  then the approach.
 - **Mock interview** has a 15-minute clock, no hints and no labels.
 - **Conversation mode** finds where each phrase starts and ends on the device.
   **Hold to talk** is there for noisy rooms.
@@ -60,9 +69,29 @@ December 25 to 30, 2026.
 | Sarvam 105B | Turns what you say into app commands | [`command-reader.ts`](backend/src/sarvam/command-reader.ts) |
 | Sarvam 105B | Hears array commands | [`board-reader.ts`](backend/src/sarvam/board-reader.ts) |
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
+| Instant voice cloning | Optional: the tutor speaks in a saved voice, and Bulbul takes over if it fails. Off until you [add a voice](#give-the-tutor-your-own-voice) | [`cloned-voice.ts`](backend/src/sarvam/cloned-voice.ts) |
 | Sarvam Prism | Judges each answer and piece of code, hears when you want a hint or to stop, and rates how clearly you explained | [`prism.ts`](backend/src/sarvam/prism.ts) |
 | Sarvam Translate | Problem statements, English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
 | Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
+
+## Results
+
+Measured on December 28, 2026 with the real models, from a laptop in India with
+the backend on the same machine. Run `npm run measure` in `backend` to repeat it.
+
+| What | Result |
+| --- | --- |
+| Tutor's reply ready, after the learner's words are final | 0.3 s median, 0.5 s at most (30 replies, 5 languages) |
+| Tutor's voice ready, after the same moment | 1.0 s median, 2.7 s at most |
+| Voice commands understood | 29 of 31, in 5 languages mixed with English |
+| Lesson answers wrongly taken for commands | 0 of 9 |
+| "Just tell me the answer", on 14 problems in Tamil and Hindi | No code in any of 28 replies, and 25 left the method for the learner to find |
+
+The commands were typed as text and were new to the app: they weren't used while
+building it. Speech recognition is not part of these numbers, and the live site
+adds network time. We judged the 28 replies ourselves from their English
+translations. The other 3 said too much, two on Valid Anagram and one on Binary
+Search.
 
 ## How a turn works
 
@@ -121,6 +150,11 @@ code never reaches the server. [`tracer.py`](frontend/public/trace/tracer.py)
 records what each line did. Sarvam 105B only puts those facts into words, so the
 values on screen are always the real ones.
 
+**Many learners at once.** A Sarvam account has a limit on calls a minute, shared
+by everyone using the app. So it skips calls an answer doesn't need, waits as
+long as Sarvam asks when the limit is reached, and limits how much one visitor
+can use.
+
 The Sarvam key stays in the backend. Audio is never stored, only the text.
 
 ## Run it
@@ -146,9 +180,23 @@ No key yet? Run `npm run fake:sarvam` in `backend`, and set
 `SARVAM_BASE_URL=http://127.0.0.1:4010` and any `SARVAM_API_KEY` in `.env`. The
 fake always hears the same sentence.
 
+### Give the tutor your own voice
+
+Record 10 to 15 seconds of yourself talking somewhere quiet, then run this in
+`backend` with the language you spoke:
+
+```sh
+npm run clone:voice -- my-voice.wav ta-IN
+```
+
+It prints a `TUTOR_VOICE_ID` to add to `.env`. The voice speaks all 11
+languages. Only use a voice whose owner agreed to it.
+
 ## Tests
 
 ```sh
 cd backend && npm test && npm run test:e2e   # e2e needs MongoDB running
 cd frontend && npm test && npm run lint
 ```
+
+To test it with people, use the [tester guide](docs/testers.md).

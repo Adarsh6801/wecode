@@ -16,3 +16,7 @@ coverage/
 # Copied from node_modules by frontend/scripts/copy-assets.mjs
 frontend/public/pyodide/
 frontend/public/vad/
+
+# Voice recordings
+*.wav
+*.mp3
