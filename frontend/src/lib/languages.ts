@@ -20,3 +20,7 @@ export function languageName(code: string | undefined): string | undefined {
   const known = code === "or-IN" ? "od-IN" : code;
   return LANGUAGES.find((language) => language.code === known)?.name;
 }
+
+/** The language's own name for itself. */
+export const nativeName = (code: string): string =>
+  LANGUAGES.find((language) => language.code === code)?.native ?? code;

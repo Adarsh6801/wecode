@@ -132,6 +132,15 @@ export class VoiceSession implements Voice {
     return this.options.mode;
   }
 
+  get demo() {
+    return this.options.demo === true;
+  }
+
+  /** The one it started in. */
+  get language() {
+    return this.options.language;
+  }
+
   /** Whether the learner is using it without touching the screen. */
   get handsFree() {
     const { hasMic, muted, mode } = this.state;
@@ -163,16 +172,18 @@ export class VoiceSession implements Voice {
     const { api, microphone, player, createCaptions } = this.deps;
     this.update({ phase: "connecting", notice: undefined });
     player.unlock();
-    const mic = microphone
-      .open({
-        onStart: () => this.hear(),
-        onAudio: (pcm) => this.captions?.audio(pcm),
-        onEnd: () => this.finishHearing(),
-      })
-      .then(
-        () => true,
-        () => false,
-      );
+    // The demo must not ask for a permission it doesn't use.
+    const opened = this.demo
+      ? Promise.reject(new Error("No microphone in the demo"))
+      : microphone.open({
+          onStart: () => this.hear(),
+          onAudio: (pcm) => this.captions?.audio(pcm),
+          onEnd: () => this.finishHearing(),
+        });
+    const mic = opened.then(
+      () => true,
+      () => false,
+    );
     let greeting: Turn;
     try {
       const session = await api.createSession(this.options);
@@ -201,7 +212,7 @@ export class VoiceSession implements Voice {
     this.update({
       hasMic,
       turns: [greeting],
-      notice: hasMic ? undefined : "mic_blocked",
+      notice: hasMic || this.demo ? undefined : "mic_blocked",
     });
     void this.addEnglish();
     await this.speak(greeting);
@@ -217,7 +228,7 @@ export class VoiceSession implements Voice {
   }
 
   openTrace(code: string): void {
-    if (this.state.phase !== "ready" && this.state.phase !== "ended") return;
+    if (this.state.phase !== "ended" && !this.interrupt()) return;
     this.update({ tracing: code, notice: undefined });
   }
 
@@ -256,12 +267,13 @@ export class VoiceSession implements Voice {
   }
 
   /** Takes typed words as if they were said. */
-  async type(text: string): Promise<void> {
+  async type(text: string, language?: LanguageCode): Promise<void> {
     if (!text.trim() || !this.interrupt()) return;
     this.update({ phase: "thinking" });
     await this.pauseMic();
-    if (this.screen === "session") await this.answer({ text: text.trim() });
-    else await this.sheetCommand(text.trim(), this.screen);
+    if (this.screen === "session") {
+      await this.answer({ text: text.trim(), language });
+    } else await this.sheetCommand(text.trim(), this.screen);
   }
 
   setMode(mode: ListenMode): void {

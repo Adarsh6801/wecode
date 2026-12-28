@@ -19,6 +19,7 @@ import type { Notice, VoiceSession } from "@/voice/voice-session";
 import { ArrayBoard } from "./array-board";
 import { CodeSheet } from "./code-sheet";
 import { Countdown } from "./countdown";
+import { DemoSteps } from "./demo-steps";
 import { EndDialog } from "./end-dialog";
 import { HelpSheet } from "./help-sheet";
 import { BackIcon, ReplayIcon } from "./icons";
@@ -88,6 +89,12 @@ export function SessionScreen({
   const canTrace =
     problem.args !== undefined &&
     (phase === "ended" || (phase === "ready" && session.mode === "practice"));
+
+  const kind = session.demo
+    ? "Demo"
+    : session.mode === "interview"
+      ? "Mock interview"
+      : "Practice";
 
   const over = phase === "ended";
   const voice: Voice = over ? commander : session;
@@ -182,7 +189,7 @@ export function SessionScreen({
       <>
         <SummaryScreen
           problem={problem}
-          mode={session.mode}
+          kind={kind}
           score={state.score}
           lastWords={lastWords}
           showEnglish={state.showEnglish}
@@ -228,7 +235,7 @@ export function SessionScreen({
       </header>
       <div className="flex flex-wrap gap-1.5 px-4 pb-1 text-[11px]">
         <span className="rounded-full bg-panel px-2.5 py-1 text-soft">
-          {session.mode === "interview" ? "Mock interview" : "Practice"}
+          {kind}
         </span>
         {state.endsAt !== undefined && <Countdown until={state.endsAt} />}
         <span className="rounded-full bg-panel px-2.5 py-1 text-soft">
@@ -249,7 +256,8 @@ export function SessionScreen({
           <ArrayBoard board={state.board} />
         </div>
       ) : (
-        phase !== "ended" && (
+        phase !== "ended" &&
+        !session.demo && (
           <p className="px-5 pt-1.5 text-xs text-muted">
             Say “nums 3, 2, 4” to see an array, then “move i to index 2”.
           </p>
@@ -321,6 +329,12 @@ export function SessionScreen({
             Practise this again
           </button>
         </footer>
+      ) : session.demo ? (
+        <DemoSteps
+          session={session}
+          state={state}
+          onTrace={(code) => session.openTrace(code)}
+        />
       ) : (
         <VoiceControls session={session} state={state} />
       )}

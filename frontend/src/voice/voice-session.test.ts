@@ -16,7 +16,7 @@ const tutor = (text: string): Turn => ({
   audio: ["/a"],
 });
 
-function setup() {
+function setup({ demo }: { demo?: boolean } = {}) {
   let mic!: UtteranceHandlers;
   let captionHandlers!: CaptionHandlers;
   let saved = 0;
@@ -94,7 +94,7 @@ function setup() {
         return captions;
       },
     },
-    { problemSlug: "two-sum", mode: "interview", language: "ta-IN" },
+    { problemSlug: "two-sum", mode: "interview", language: "ta-IN", demo },
   );
   const phase = (expected: string) =>
     vi.waitFor(() => expect(session.getState().phase).toBe(expected));
@@ -295,6 +295,25 @@ describe("VoiceSession", () => {
     expect(t.captions.cancel).toHaveBeenCalled();
     expect(t.session.getState()).toMatchObject({ codeOpen: false });
     expect(t.session.getState().turns[1].code).toBe("x = 1");
+  });
+
+  it("runs a demo without a microphone, in the languages it is given", async () => {
+    t = setup({ demo: true });
+    void t.session.start();
+    await t.phase("speaking");
+    expect(t.microphone.open).not.toHaveBeenCalled();
+    expect(t.session.getState()).toMatchObject({
+      hasMic: false,
+      notice: undefined,
+    });
+    // A tap doesn't wait for the tutor to finish.
+    void t.session.type("two loops", "ml-IN");
+    await vi.waitFor(() =>
+      expect(t.api.addTurn).toHaveBeenCalledWith("s1", {
+        text: "two loops",
+        language: "ml-IN",
+      }),
+    );
   });
 
   it("finishes at once, even while something is being said", async () => {

@@ -65,6 +65,8 @@ export interface SessionOptions {
   problemSlug: string;
   mode: Mode;
   language: LanguageCode;
+  /** Answered by tapping, without a microphone, and left out of progress. */
+  demo?: boolean;
 }
 
 export class ApiError extends Error {
@@ -117,10 +119,10 @@ export const api = {
   problems: () => request<{ problems: Problem[] }>("/api/problems"),
   problem: (slug: string, language: LanguageCode) =>
     request<ProblemDetails>(`/api/problems/${slug}?language=${language}`),
-  createSession: (options: SessionOptions) =>
+  createSession: ({ demo, ...options }: SessionOptions) =>
     post<{ sessionId: string; tutor: Turn; secondsLeft?: number }>(
       "/api/sessions",
-      { ...options, learnerId: learnerId() },
+      { ...options, learnerId: demo ? undefined : learnerId() },
     ),
   progress: () => {
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();

@@ -31,6 +31,7 @@ export function HomeScreen({
   onRetry,
   onChangeLanguage,
   onOpen,
+  onDemo,
   onCommand,
 }: {
   voice: Voice;
@@ -43,6 +44,8 @@ export function HomeScreen({
   onRetry(): void;
   onChangeLanguage(): void;
   onOpen(problem: Problem, mode?: Mode): Reply;
+  /** Missing until the problems have loaded. */
+  onDemo?(): void;
   /** For commands that lead somewhere else. */
   onCommand(command: Command): Reply | void;
 }) {
@@ -121,6 +124,23 @@ export function HomeScreen({
 
       {problems && !searching && (
         <>
+          {onDemo && !progress?.solved && (
+            <button
+              type="button"
+              onClick={onDemo}
+              className="flex min-h-16 items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-left text-white"
+            >
+              <span className="grow">
+                <span className="block font-semibold">Try the quick demo</span>
+                <span className="block text-xs text-soft">
+                  Just tap the answers. No microphone needed.
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-xl text-amber-soft">
+                ›
+              </span>
+            </button>
+          )}
           <Stats progress={progress} total={problems.length} />
           {upNext && (
             <div className="grid grid-cols-2 gap-2.5">

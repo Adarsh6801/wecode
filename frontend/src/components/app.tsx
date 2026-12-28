@@ -5,6 +5,7 @@ import { Commander } from "@/commands/commander";
 import type { Command, Reply } from "@/commands/commands";
 import { say } from "@/commands/say";
 import { api } from "@/lib/api";
+import { DEMO_PROBLEM, demoLanguage } from "@/lib/demo";
 import { languageName } from "@/lib/languages";
 import {
   nextProblem,
@@ -60,6 +61,7 @@ export function App() {
   const { problems, failed, load } = useProblems();
   const progress = useProgress(session);
   const problem = opened?.problem;
+  const demoProblem = problems?.find(({ slug }) => slug === DEMO_PROBLEM);
   const next =
     problem && problems && nextProblem(problems, progress, problem.slug);
 
@@ -99,7 +101,7 @@ export function App() {
     };
   }
 
-  function start(chosen: Problem, mode: Mode): Reply {
+  function start(chosen: Problem, mode: Mode, demo = false): Reply {
     if (!language) return {};
     session?.end();
     commander.handOver();
@@ -111,7 +113,12 @@ export function App() {
         createCaptions: (id, handlers) =>
           new SocketCaptions(() => `/api/sessions/${id}/listen`, handlers),
       },
-      { problemSlug: chosen.slug, mode, language },
+      {
+        problemSlug: chosen.slug,
+        mode,
+        language: demo ? demoLanguage(language) : language,
+        demo,
+      },
     );
     void started.start();
     setUnclear(undefined);
@@ -194,6 +201,7 @@ export function App() {
           onRetry={load}
           onChangeLanguage={() => setChoosing(true)}
           onOpen={open}
+          onDemo={demoProblem && (() => start(demoProblem, "practice", true))}
           onCommand={navigate}
         />
       ) : !session ? (

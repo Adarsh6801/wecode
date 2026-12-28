@@ -1,8 +1,10 @@
 "use client";
 
 import type { Score, Turn } from "@/lib/api";
-import type { Mode, Problem } from "@/lib/problems";
+import type { Problem } from "@/lib/problems";
+import { nativeName } from "@/lib/languages";
 import { ReplayIcon, StopIcon } from "./icons";
+import { ShareButton } from "./share-button";
 
 const SKILLS = [
   { key: "approach", label: "Approach" },
@@ -14,7 +16,7 @@ const SKILLS = [
 /** How the session went, while the tutor says it aloud. */
 export function SummaryScreen({
   problem,
-  mode,
+  kind,
   score,
   lastWords,
   showEnglish,
@@ -28,7 +30,8 @@ export function SummaryScreen({
   onHome,
 }: {
   problem: Problem;
-  mode: Mode;
+  /** Practice, mock interview or demo. */
+  kind: string;
   score: Score;
   /** What the tutor said to wrap up. */
   lastWords?: Turn;
@@ -50,8 +53,7 @@ export function SummaryScreen({
     <div className="flex grow flex-col gap-3.5 overflow-y-auto bg-paper px-5 pt-8 pb-6 text-ink">
       <header>
         <p className="text-[13px] text-slate">
-          {mode === "interview" ? "Mock interview" : "Practice"} · Week{" "}
-          {problem.week}
+          {kind} · Week {problem.week}
         </p>
         <div className="mt-1 flex items-end gap-3">
           <h1 className="grow font-display text-[27px] leading-tight font-bold">
@@ -141,6 +143,15 @@ export function SummaryScreen({
       )}
 
       <div className="mt-auto flex flex-col gap-2.5 pt-1">
+        {reached > 0 && lastWords && (
+          <ShareButton
+            title={problem.title}
+            kind={kind}
+            language={nativeName(lastWords.language)}
+            score={score}
+            words={lastWords.text}
+          />
+        )}
         <div className="grid grid-cols-2 gap-2.5">
           <button type="button" onClick={onAgain} className={SECONDARY}>
             Practise again
