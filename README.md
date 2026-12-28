@@ -4,10 +4,16 @@ A Python and DSA tutor you talk to in the Indian language you think in. Explain
 your idea out loud, mix in English words, switch languages mid-sentence, and the
 tutor answers with the next question instead of the answer.
 
+**[Try it live](https://wecode.devadarsh.xyz)** ·
+**[Watch the demo video](https://drive.google.com/file/d/10mDSQPAsJIpZOXlFMbPh9rQIruFLnHQY/view?usp=sharing)**
+
+The first visit can take up to a minute while the server wakes up. Use
+headphones or a quiet room, and allow the microphone.
+
 Built for the Learn a New Skill track of the Sarvam Year-End Hackathon,
 December 25 to 30, 2026.
 
-## What works today (Day 4)
+## What it does
 
 - Pick one of 11 languages, choose a problem, tap Start once, then just talk.
 - **Voice control on every screen**: tap the microphone once, then say "Week 6
@@ -43,8 +49,6 @@ December 25 to 30, 2026.
 - If something fails, the session carries on: live captions fall back to a
   second speech API, missing audio falls back to text, and a blocked microphone
   falls back to typing.
-
-Next: putting it online.
 
 ## Sarvam products
 
