@@ -8,6 +8,8 @@ export class SarvamError extends Error {
     message: string,
     /** HTTP status, or undefined when no response arrived. */
     readonly status?: number,
+    /** How long Sarvam asked to wait, when it said so. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'SarvamError';
@@ -23,25 +25,46 @@ export class SarvamError extends Error {
 
 const RETRY_DELAY_MS = 400;
 
+/** For a 429 that doesn't say how long to wait. */
+const LIMIT_DELAY_MS = 2_000;
+const MAX_LIMIT_DELAY_MS = 6_000;
+const LIMIT_RETRIES = 2;
+
 interface SarvamRequest {
   /** Sent with POST. Without one, the request is a GET. */
   body?: BodyInit;
   headers?: Record<string, string>;
   timeoutMs: number;
+  /** The app can do without it, so it leaves a busy rate limit to others. */
+  optional?: boolean;
 }
 
-/** Calls a Sarvam REST endpoint, retrying once when the failure may pass. */
+/**
+ * Calls a Sarvam REST endpoint. A failure that may pass is retried once. The
+ * whole account shares its calls a minute, so at the limit it waits its turn.
+ */
 export async function callSarvam<T>(
   options: SarvamOptions,
   path: string,
   init: SarvamRequest,
 ): Promise<T> {
-  try {
-    return await attempt<T>(options, path, init);
-  } catch (error) {
-    if (!(error instanceof SarvamError) || !error.retryable) throw error;
-    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-    return attempt<T>(options, path, init);
+  let failures = 0;
+  let limited = 0;
+  for (;;) {
+    try {
+      return await attempt<T>(options, path, init);
+    } catch (error) {
+      if (!(error instanceof SarvamError) || !error.retryable) throw error;
+      let delay = RETRY_DELAY_MS;
+      if (error.status === 429) {
+        if (init.optional || ++limited > LIMIT_RETRIES) throw error;
+        delay = Math.min(
+          error.retryAfterMs ?? LIMIT_DELAY_MS,
+          MAX_LIMIT_DELAY_MS,
+        );
+      } else if (++failures > 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
   }
 }
 
@@ -66,6 +89,7 @@ async function attempt<T>(
     throw new SarvamError(
       `${path} returned ${response.status}: ${detail}`,
       response.status,
+      Number(response.headers.get('retry-after')) * 1000 || undefined,
     );
   }
   return (await response.json()) as T;

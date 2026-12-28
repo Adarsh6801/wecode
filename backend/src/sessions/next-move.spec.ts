@@ -54,8 +54,12 @@ describe('nextMove in practice', () => {
     ]);
   });
 
-  it('only gives the answer the second time it is asked for', () => {
-    expect(play([solution, solution])).toEqual(['big_hint', 'explain']);
+  it('only gives the answer after two hints', () => {
+    expect(play([solution, solution, solution])).toEqual([
+      'hint',
+      'big_hint',
+      'explain',
+    ]);
   });
 
   it('gives hints on request', () => {

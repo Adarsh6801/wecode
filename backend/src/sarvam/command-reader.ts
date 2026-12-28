@@ -181,6 +181,7 @@ export class CommandReader {
       }),
       // The learner waits for this, and can say it again.
       timeoutMs: 3_000,
+      optional: true,
     });
     return parse(choices[0].message.content).flatMap(
       ({ do: said, value }): Command[] => {

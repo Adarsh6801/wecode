@@ -82,7 +82,6 @@ const progressSchema = new Schema<Progress>(
     codeTries: Number,
     misses: Number,
     hints: Number,
-    solutionAsks: Number,
   },
   { _id: false },
 );

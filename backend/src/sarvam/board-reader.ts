@@ -46,6 +46,15 @@ Examples:
 "I will move left and right inwards and swap them" → {"actions":[],"only_commands":false}
 "மதி, நிறுத்தலாம்" → {"actions":[],"only_commands":false}`;
 
+/**
+ * Whether an empty whiteboard could be meant: two numbers, a list of things, or
+ * a word for an array or a place in it. It saves a call for most answers.
+ */
+export const mayStartBoard = (text: string): boolean =>
+  /\p{N}\P{N}+\p{N}|,.+,|array|nums|\barr\b|index|pointer|swap|board|அரே|അറേ|ऐरे|अरे/isu.test(
+    text,
+  );
+
 /** Finds whiteboard commands in what the learner said, with Sarvam 105B. */
 export class BoardReader {
   constructor(private readonly options: SarvamOptions) {}
@@ -76,6 +85,7 @@ export class BoardReader {
       }),
       // The tutor waits for this, and can carry on without it.
       timeoutMs: 3_000,
+      optional: true,
     });
     const found = reading.parse(JSON.parse(choices[0].message.content));
     return {

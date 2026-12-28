@@ -13,7 +13,11 @@ import {
   type Mode,
   type TaughtProblem,
 } from '../problems/problems.js';
-import { BoardReader, type BoardReading } from '../sarvam/board-reader.js';
+import {
+  BoardReader,
+  mayStartBoard,
+  type BoardReading,
+} from '../sarvam/board-reader.js';
 import { CommandReader, type Command } from '../sarvam/command-reader.js';
 import { SarvamChat } from '../sarvam/chat.js';
 import { Prism, type Judgement, type Verdict } from '../sarvam/prism.js';
@@ -485,7 +489,8 @@ export class SessionsService {
     { text, code }: Turn,
   ): Promise<BoardReading> {
     const nothing: BoardReading = { actions: [], onlyCommands: false };
-    if (code) return Promise.resolve(nothing);
+    if (code || (!board && !mayStartBoard(text)))
+      return Promise.resolve(nothing);
     return this.boardReader
       .read(text, {
         board: board ? describe(board) : undefined,

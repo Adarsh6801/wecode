@@ -40,7 +40,6 @@ export interface Progress {
   /** Answers that didn't reach the approach. */
   misses: number;
   hints: number;
-  solutionAsks: number;
 }
 
 export const NEW_PROGRESS: Progress = {
@@ -53,7 +52,6 @@ export const NEW_PROGRESS: Progress = {
   codeTries: 0,
   misses: 0,
   hints: 0,
-  solutionAsks: 0,
 };
 
 interface Situation {
@@ -109,13 +107,8 @@ export function nextMove(
       if (progress.misses < INTERVIEW_MISSES) return done('follow_up');
       // Falls through to the complexity of whatever approach they have.
     } else {
-      if (wants === 'solution') {
-        progress.solutionAsks += 1;
-        if (progress.solutionAsks > 1) return explain();
-        progress.hints += 1;
-        return done('big_hint');
-      }
-      if (wants === 'hint') {
+      // Asking for the answer gets the same help: a small hint comes first.
+      if (wantsHelp) {
         progress.hints += 1;
         return progress.hints > 2
           ? explain()
