@@ -339,7 +339,23 @@ describe('voice sessions (e2e)', () => {
     const id = await start();
     fake.judgement = { verdict: 'on_track', idea: true, complexity: true };
     expect((await say(id, {})).score).toBeUndefined();
+    await api().get(`/api/sessions/${id}/notes`).expect(404);
     const done = await say(id, { code: CODE });
+    const notes = () => api().get(`/api/sessions/${id}/notes`).expect(200);
+    fake.fail.translate = 500;
+    expect((await notes()).body.parts[0].heading).toBe('The idea');
+    fake.fail = {};
+    expect((await notes()).body).toEqual({
+      language: 'ta-IN',
+      parts: [
+        {
+          heading: ENGLISH,
+          text: ENGLISH,
+          english: expect.stringContaining('hashmap'),
+        },
+        { heading: ENGLISH, text: 'O(n)' },
+      ],
+    });
     expect(done.score).toEqual({
       overall: 4.8,
       rubric: { approach: 5, complexity: 5, communication: 4, code: 5 },
@@ -349,6 +365,7 @@ describe('voice sessions (e2e)', () => {
       practisedToday: true,
       solved: 1,
       problems: [{ slug: 'two-sum', solved: true, score: 4.8 }],
+      today: ['two-sum'],
       last: 'two-sum',
     });
 

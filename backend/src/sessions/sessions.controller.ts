@@ -74,6 +74,11 @@ export class SessionsController {
     return this.sessions.finish(id);
   }
 
+  @Get(':id/notes')
+  notes(@Param('id', ParseUUIDPipe) id: string) {
+    return this.sessions.lessonNotes(id);
+  }
+
   @Post(':id/trace')
   @HttpCode(200)
   trace(

@@ -49,6 +49,13 @@ export interface Score {
   >;
 }
 
+/** What to remember from a lesson. */
+export interface LessonNotes {
+  language: LanguageCode;
+  /** `english` is the original, when the text was translated. */
+  parts: { heading: string; text: string; english?: string }[];
+}
+
 export type TurnResult =
   | {
       learner: Turn;
@@ -61,7 +68,7 @@ export type TurnResult =
   /** They were talking to the app, so there is no turn. */
   | { commands: Command[] };
 
-export interface SessionOptions {
+export interface SessionStart {
   problemSlug: string;
   mode: Mode;
   language: LanguageCode;
@@ -119,7 +126,7 @@ export const api = {
   problems: () => request<{ problems: Problem[] }>("/api/problems"),
   problem: (slug: string, language: LanguageCode) =>
     request<ProblemDetails>(`/api/problems/${slug}?language=${language}`),
-  createSession: ({ demo, ...options }: SessionOptions) =>
+  createSession: ({ demo, ...options }: SessionStart) =>
     post<{ sessionId: string; tutor: Turn; secondsLeft?: number }>(
       "/api/sessions",
       { ...options, learnerId: demo ? undefined : learnerId() },
@@ -140,6 +147,8 @@ export const api = {
       `/api/sessions/${sessionId}/finish`,
       {},
     ),
+  notes: (sessionId: string) =>
+    request<LessonNotes>(`/api/sessions/${sessionId}/notes`),
   english: (sessionId: string, turn: number) =>
     request<{ english: string }>(
       `/api/sessions/${sessionId}/turns/${turn}/english`,

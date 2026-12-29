@@ -4,6 +4,7 @@ import type { Score, Turn } from "@/lib/api";
 import type { Problem } from "@/lib/problems";
 import { nativeName } from "@/lib/languages";
 import { ReplayIcon, StopIcon } from "./icons";
+import { NotesCard } from "./notes-card";
 import { ShareButton } from "./share-button";
 
 const SKILLS = [
@@ -15,6 +16,7 @@ const SKILLS = [
 
 /** How the session went, while the tutor says it aloud. */
 export function SummaryScreen({
+  sessionId,
   problem,
   kind,
   score,
@@ -29,6 +31,7 @@ export function SummaryScreen({
   onNext,
   onHome,
 }: {
+  sessionId: string;
   problem: Problem;
   /** Practice, mock interview or demo. */
   kind: string;
@@ -140,6 +143,14 @@ export function SummaryScreen({
             </p>
           )}
         </section>
+      )}
+
+      {reached > 0 && (
+        <NotesCard
+          sessionId={sessionId}
+          title={problem.title}
+          overall={overall}
+        />
       )}
 
       <div className="mt-auto flex flex-col gap-2.5 pt-1">

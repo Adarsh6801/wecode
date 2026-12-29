@@ -27,6 +27,7 @@ import { SpeechService } from '../speech/speech.service.js';
 import { splitSentences } from '../speech/split-sentences.js';
 import { applyActions, describe } from './board.js';
 import { giveaways } from './giveaways.js';
+import { lessonNotes } from './lesson-notes.js';
 import { NEW_PROGRESS, nextMove } from './next-move.js';
 import { isTimeZone, summarise, type LearnerProgress } from './progress.js';
 import {
@@ -85,6 +86,8 @@ export interface TurnView {
 export class SessionsService {
   private readonly logger = new Logger(SessionsService.name);
   private readonly openings = new Map<string, Promise<string>>();
+  /** Parts of lesson notes, which are the same for every learner. */
+  private readonly noteParts = new Map<string, Promise<string>>();
 
   constructor(
     @InjectModel(SESSION_MODEL) private readonly sessions: Model<Session>,
@@ -278,6 +281,40 @@ export class SessionsService {
     return describeScore(
       scoreSession(session, session.rubric?.communication ?? null),
     );
+  }
+
+  /** What to remember from a lesson, in the language it ended in. */
+  async lessonNotes(id: string) {
+    const session = await this.find(id);
+    if (!session.endedAt) throw new NotFoundException();
+    const { language } = session;
+    const parts = lessonNotes(this.problemOf(session), session);
+    return {
+      language,
+      parts: await Promise.all(
+        parts.map(async ({ heading, text, keep }) => ({
+          heading: await this.translateNote(heading, language),
+          text: keep ? text : await this.translateNote(text, language),
+          // Translating can blur a technical step, so the original stays.
+          english: keep || language === 'en-IN' ? undefined : text,
+        })),
+      ),
+    };
+  }
+
+  /** In English if translating fails, which is better than nothing. */
+  private translateNote(text: string, language: LanguageCode): Promise<string> {
+    const key = `${language}:${text}`;
+    let translated = this.noteParts.get(key);
+    if (!translated) {
+      translated = this.translator.translate(text, 'en-IN', language);
+      translated.catch(() => this.noteParts.delete(key));
+      this.noteParts.set(key, translated);
+    }
+    return translated.catch((error: unknown) => {
+      this.logger.warn(`Notes not translated: ${String(error)}`);
+      return text;
+    });
   }
 
   async timeLeftInWords(id: string): Promise<string> {
