@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   byWeek,
   continueWith,
+  dailyProblem,
   nextProblem,
   searchProblems,
+  toRevise,
   weekDone,
   type LearnerProgress,
   type Problem,
@@ -33,6 +35,7 @@ const progress = (last: string, ...solved: string[]): LearnerProgress => ({
     solved: solved.includes(slug),
     score: 4,
   })),
+  today: [],
   last,
 });
 
@@ -47,6 +50,36 @@ describe("problems", () => {
     const all = progress("3Sum", "3Sum", "Coin Change", "Two Sum");
     expect(continued(all)).toBe("3Sum");
     expect(nextProblem(problems, all, "3Sum")).toBeUndefined();
+  });
+
+  it("lists what to practise again, the weakest first", () => {
+    expect(toRevise(problems)).toEqual([]);
+    const done = progress("3Sum", "Two Sum");
+    done.problems[0].weak = { skill: "code", score: 3 };
+    done.problems[1].weak = { skill: "complexity", score: 1 };
+    expect(
+      toRevise(problems, done).map(({ problem, skill }) => [
+        problem.title,
+        skill,
+      ]),
+    ).toEqual([
+      ["Two Sum", "complexity"],
+      ["3Sum", "code"],
+    ]);
+  });
+
+  it("gives each day its own problem, but never a hard one", () => {
+    const many = Array.from({ length: 10 }, (_, index) => ({
+      ...problem(`P${index}`, 1, "Arrays"),
+      difficulty: index === 4 ? ("Hard" as const) : ("Easy" as const),
+    }));
+    const on = (day: number, hour = 9) =>
+      dailyProblem(many, new Date(2026, 11, day, hour))?.title;
+    expect(on(29, 0)).toBe(on(29, 23));
+    const days = Array.from({ length: 9 }, (_, day) => on(day + 1));
+    expect(new Set(days).size).toBe(9);
+    expect(days).not.toContain("P4");
+    expect(dailyProblem([], new Date())).toBeUndefined();
   });
 
   it("shows how much of a week is solved", () => {

@@ -27,6 +27,8 @@ export type Command =
         | "close"
         | "read_languages"
         | "continue"
+        | "practise_weak"
+        | "daily_problem"
         | "read_progress"
         | "start"
         | "practice_mode"
@@ -125,6 +127,11 @@ export const HELP: Record<
       { say: "Open Coin Change", does: "Go to a problem" },
       { say: "Search graphs", does: "Find problems on a topic" },
       { say: "Continue", does: "Pick up where you left off" },
+      { say: "Today’s problem", does: "Open the problem of the day" },
+      {
+        say: "Practise my weak ones",
+        does: "Go back to where you scored low",
+      },
       { say: "Mock interview", does: "Set up a 15-minute interview" },
       { say: "Only medium ones", does: "Filter by difficulty" },
     ],

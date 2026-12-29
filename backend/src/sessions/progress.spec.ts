@@ -38,6 +38,7 @@ describe('summarise', () => {
       solved: 0,
       minutes: 0,
       problems: [],
+      today: [],
       last: undefined,
     });
     expect(inWords(progress)).toContain('not practised yet');
@@ -62,7 +63,7 @@ describe('summarise', () => {
   });
 
   it('keeps the best attempt at each problem', () => {
-    const { problems, solved, last } = sum([
+    const { problems, solved, last, today } = sum([
       session('2026-12-27T06:00:00Z', {
         idea: true,
         complexity: true,
@@ -75,9 +76,33 @@ describe('summarise', () => {
     ]);
     expect(problems).toEqual([
       { slug: 'two-sum', solved: true, score: 4.7 },
-      { slug: 'valid-anagram', solved: false, score: 1 },
+      {
+        slug: 'valid-anagram',
+        solved: false,
+        score: 1,
+        weak: { skill: 'approach', score: 1 },
+      },
     ]);
+    expect(today).toEqual(['two-sum']);
     expect({ solved, last }).toEqual({ solved: 1, last: 'two-sum' });
+  });
+
+  it('drops a weak skill once a better attempt replaces it', () => {
+    const weak = session('2026-12-27T06:00:00Z', {
+      idea: true,
+      complexity: true,
+      complexityAsks: 3,
+    });
+    expect(sum([weak]).problems[0].weak).toEqual({
+      skill: 'complexity',
+      score: 3,
+    });
+    const better = session('2026-12-28T06:00:00Z', {
+      idea: true,
+      complexity: true,
+      complexityAsks: 1,
+    });
+    expect(sum([weak, better]).problems[0].weak).toBeUndefined();
   });
 
   it('leaves out long pauses, and sessions where nothing was said', () => {

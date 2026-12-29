@@ -27,6 +27,9 @@ const COMMANDS = {
   search: 'look for problems on a topic. value has the words, in English',
   filter:
     'show only easy, medium or hard problems. value is Easy, Medium, Hard or All',
+  practise_weak:
+    'practise again what they scored low on or are weak at, with no problem named',
+  daily_problem: "open the problem of the day, or today's problem",
   read_progress: 'hear their streak, progress or how much they have solved',
   start: 'start or begin the session',
   practice_mode: 'choose practice mode',
@@ -79,6 +82,8 @@ export const SCREENS = {
     'open_week',
     'search',
     'filter',
+    'practise_weak',
+    'daily_problem',
     'read_progress',
     'interview_mode',
   ],

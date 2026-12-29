@@ -38,6 +38,24 @@ export function scoreSession(
   return { overall, rubric };
 }
 
+/** At this or below, a skill is worth practising again. */
+const WEAK = 3;
+
+export interface WeakSkill {
+  skill: keyof Rubric;
+  score: number;
+}
+
+/** The skill they scored lowest on, if any of those they reached was low. */
+export function weakestOf(rubric: Rubric): WeakSkill | undefined {
+  return SKILLS.flatMap((skill) => {
+    const score = rubric[skill];
+    return score !== null && score <= WEAK ? [{ skill, score }] : [];
+  }).sort((a, b) => a.score - b.score)[0];
+}
+
+const SKILLS = ['approach', 'complexity', 'communication', 'code'] as const;
+
 /** For picking a best attempt, where stopping early must not win. */
 export const totalOf = ({ rubric }: Score): number =>
   sum(parts(rubric).filter((part) => part !== null));

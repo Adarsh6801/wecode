@@ -8,7 +8,7 @@ export const PHRASES = {
   which_one: 'Which one do you mean? Say one or two.',
   help_language: 'Say the name of your language, and then say continue.',
   help_home:
-    'You can open a week, name a problem to start it, say continue, ask for a mock interview, or ask about your progress.',
+    'You can open a week, name a problem to start it, say continue, ask for the problem of the day, practise your weak ones, ask for a mock interview, or ask about your progress.',
   help_problem:
     'You can say start, ask me to read the problem, choose practice or interview, or go back.',
   help_session:

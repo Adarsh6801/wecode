@@ -9,16 +9,22 @@ import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import {
   byWeek,
   continueWith,
+  dailyProblem,
   searchProblems,
+  toRevise,
   weekDone,
   type Difficulty,
   type LearnerProgress,
   type Mode,
   type Problem,
+  type Skill,
 } from "@/lib/problems";
 import { DifficultyPill, ScorePill } from "./pills";
 import { Stats, WeekMap } from "./progress";
 import { Waking } from "./waking";
+
+/** Enough to choose from without burying the rest of the page. */
+const MAX_REVISE = 3;
 
 const DIFFICULTIES: Difficulty[] = ["Easy", "Medium", "Hard"];
 
@@ -57,6 +63,9 @@ export function HomeScreen({
   const searching = query.trim() !== "" || difficulty !== undefined;
   const found =
     problems && searching ? searchProblems(problems, query, difficulty) : [];
+  const [now] = useState(() => new Date());
+  const daily = problems && dailyProblem(problems, now);
+  const revise = problems ? toRevise(problems, progress) : [];
   const upNext = problems && continueWith(problems, progress);
 
   function showWeek(week: number) {
@@ -93,6 +102,12 @@ export function HomeScreen({
         return { did: `Showing ${command.difficulty ?? "all"} problems` };
       case "read_progress":
         return { audio: [say.progress(language)] };
+      case "practise_weak":
+        return revise.length > 0
+          ? onOpen(revise[0].problem)
+          : { did: "Nothing to practise again yet" };
+      case "daily_problem":
+        return daily && onOpen(daily);
       case "continue":
         return upNext && onOpen(upNext);
       case "interview_mode":
@@ -173,6 +188,46 @@ export function HomeScreen({
                 </span>
               </button>
             </div>
+          )}
+          {daily && (
+            <DailyCard
+              problem={daily}
+              done={progress?.today?.includes(daily.slug) ?? false}
+              onOpen={() => onOpen(daily)}
+            />
+          )}
+          {revise.length > 0 && (
+            <section
+              aria-labelledby="revise-title"
+              className="flex flex-col gap-2"
+            >
+              <div className="flex items-baseline">
+                <h2 id="revise-title" className="grow text-sm font-semibold">
+                  Practise again
+                </h2>
+                <span className="text-[11px] text-slate">
+                  where you scored low
+                </span>
+              </div>
+              {revise.slice(0, MAX_REVISE).map(({ problem, skill, score }) => (
+                <button
+                  key={problem.slug}
+                  type="button"
+                  onClick={() => onOpen(problem)}
+                  className="flex min-h-14 items-center gap-2 rounded-2xl border border-hair bg-white px-3.5 py-2 text-left"
+                >
+                  <span className="grow text-sm font-medium">
+                    {problem.title}
+                    <span className="block text-xs font-normal text-slate">
+                      Work on {SKILL_NAMES[skill]}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs font-semibold text-[#991b1b] tabular-nums">
+                    {score} / 5
+                  </span>
+                </button>
+              ))}
+            </section>
           )}
           <WeekMap problems={problems} progress={progress} onOpen={showWeek} />
         </>
@@ -294,6 +349,44 @@ export function HomeScreen({
         </>
       )}
     </div>
+  );
+}
+
+const SKILL_NAMES: Record<Skill, string> = {
+  approach: "your approach",
+  complexity: "time complexity",
+  communication: "explaining clearly",
+  code: "your code",
+};
+
+function DailyCard({
+  problem,
+  done,
+  onOpen,
+}: {
+  problem: Problem;
+  done: boolean;
+  onOpen(): void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-h-16 items-center gap-2 rounded-2xl border border-hair bg-white px-3.5 py-2.5 text-left"
+    >
+      <span className="grow">
+        <span className="block text-[11px] font-semibold text-[#b45309]">
+          Problem of the day
+        </span>
+        <span className="block font-semibold">{problem.title}</span>
+        <span className="block text-xs text-slate">
+          {done
+            ? "✓ Practised today"
+            : `Counts for your streak · ${problem.topic}`}
+        </span>
+      </span>
+      <DifficultyPill difficulty={problem.difficulty} />
+    </button>
   );
 }
 

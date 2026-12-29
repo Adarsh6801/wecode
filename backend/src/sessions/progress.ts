@@ -1,5 +1,11 @@
 import { PROBLEMS } from '../problems/problems.js';
-import { scoreSession, totalOf, type Score } from './score.js';
+import {
+  scoreSession,
+  totalOf,
+  weakestOf,
+  type Score,
+  type WeakSkill,
+} from './score.js';
 import type { Session } from './session.schema.js';
 
 /** What a learner has done so far, for the home screen. */
@@ -9,7 +15,15 @@ export interface LearnerProgress {
   practisedToday: boolean;
   solved: number;
   minutes: number;
-  problems: { slug: string; solved: boolean; score: number | null }[];
+  problems: {
+    slug: string;
+    solved: boolean;
+    score: number | null;
+    /** What to work on, going by their best attempt. */
+    weak?: WeakSkill;
+  }[];
+  /** The problems they practised today. */
+  today: string[];
   /** The problem they practised last. */
   last?: string;
 }
@@ -34,6 +48,8 @@ export function summarise(
   );
   const best = new Map<string, { solved: boolean; score: Score }>();
   const days = new Set<number>();
+  const today = dayOf(now, timeZone);
+  const doneToday = new Set<string>();
   let milliseconds = 0;
   let last: { slug: string; at: number } | undefined;
 
@@ -49,7 +65,11 @@ export function summarise(
           : score,
     });
     turns.forEach(({ role, at }, index) => {
-      if (role === 'learner') days.add(dayOf(at, timeZone));
+      if (role === 'learner') {
+        const day = dayOf(at, timeZone);
+        days.add(day);
+        if (day === today) doneToday.add(slug);
+      }
       if (index > 0) {
         const pause = at.getTime() - turns[index - 1].at.getTime();
         milliseconds += Math.min(pause, MAX_PAUSE_MS);
@@ -59,7 +79,6 @@ export function summarise(
     if (!last || at > last.at) last = { slug, at };
   }
 
-  const today = dayOf(now, timeZone);
   const practisedToday = days.has(today);
   let streak = 0;
   // Today still has time left, so a streak from yesterday isn't lost yet.
@@ -75,7 +94,9 @@ export function summarise(
       slug,
       solved,
       score: score.overall,
+      weak: weakestOf(score.rubric),
     })),
+    today: [...doneToday],
     last: last?.slug,
   };
 }

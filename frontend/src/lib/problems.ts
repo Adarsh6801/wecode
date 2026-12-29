@@ -21,6 +21,8 @@ export interface ProblemDetails extends Problem {
   example?: string;
 }
 
+export type Skill = "approach" | "complexity" | "communication" | "code";
+
 /** What the learner has done so far. */
 export interface LearnerProgress {
   /** Days in a row, ending today or yesterday. */
@@ -29,7 +31,15 @@ export interface LearnerProgress {
   solved: number;
   minutes: number;
   /** The problems they have tried, with their best score out of 5. */
-  problems: { slug: string; solved: boolean; score: number | null }[];
+  problems: {
+    slug: string;
+    solved: boolean;
+    score: number | null;
+    /** What to work on, going by their best attempt. */
+    weak?: { skill: Skill; score: number };
+  }[];
+  /** The problems they practised today. */
+  today?: string[];
   /** The problem they practised last. */
   last?: string;
 }
@@ -58,6 +68,33 @@ export function continueWith(
   const last = problems.find(({ slug }) => slug === progress?.last);
   if (last && !isSolved(progress, last.slug)) return last;
   return nextProblem(problems, progress, last?.slug) ?? last;
+}
+
+/** Tried problems with a low score in some skill, the lowest first. */
+export function toRevise(
+  problems: Problem[],
+  progress?: LearnerProgress,
+): { problem: Problem; skill: Skill; score: number }[] {
+  return (progress?.problems ?? [])
+    .flatMap(({ slug, weak }) => {
+      const problem = problems.find((each) => each.slug === slug);
+      return problem && weak ? [{ problem, ...weak }] : [];
+    })
+    .sort((a, b) => a.score - b.score);
+}
+
+/** Has no factor in common with the count, so every problem gets its day. */
+const DAILY_STEP = 37;
+
+/** The same for everyone on that date. Hard ones are left out. */
+export function dailyProblem(
+  problems: Problem[],
+  now: Date,
+): Problem | undefined {
+  const fit = problems.filter(({ difficulty }) => difficulty !== "Hard");
+  const day =
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000;
+  return fit[(day * DAILY_STEP) % fit.length];
 }
 
 /** How much of a week is solved, from 0 to 1. */
