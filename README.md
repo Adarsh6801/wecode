@@ -31,6 +31,12 @@ December 25 to 30, 2026.
   approach, complexity, communication and code, and the home screen shows your
   streak and how much of each week you have solved. You can share your score as
   a picture.
+- **Practise again** lists the problems where you scored low and the skill to work
+  on. A better attempt takes the problem off the list.
+- **Problem of the day**: one problem for everyone each day, which counts for your
+  streak.
+- **Notes to keep**: after a lesson, the main points in your language with the
+  English under them, to send on WhatsApp or copy.
 - **Problem library**: 141 problems over 12 weeks, with search. The tutor can
   teach all of them: 14 from notes written by hand, and 127 from automatic
   notes, which are labelled in the app.
@@ -41,6 +47,8 @@ December 25 to 30, 2026.
 - **Mock interview** has a 15-minute clock, no hints and no labels.
 - **Conversation mode** finds where each phrase starts and ends on the device.
   **Hold to talk** is there for noisy rooms.
+- **Talk over the tutor**: turn it on in a session, and the tutor stops when you
+  start talking. It works best with headphones, so it is off at first.
 - **Live captions** appear while you speak, and the language is detected on
   every turn.
 - The tutor replies out loud, in the language you just used.
@@ -71,7 +79,7 @@ December 25 to 30, 2026.
 | Bulbul v4 Flash | The tutor's voice in 11 languages | [`bulbul.ts`](backend/src/sarvam/bulbul.ts) |
 | Instant voice cloning | Optional: the tutor speaks in a saved voice, and Bulbul takes over if it fails. Off until you [add a voice](#give-the-tutor-your-own-voice) | [`cloned-voice.ts`](backend/src/sarvam/cloned-voice.ts) |
 | Sarvam Prism | Judges each answer and piece of code, hears when you want a hint or to stop, and rates how clearly you explained | [`prism.ts`](backend/src/sarvam/prism.ts) |
-| Sarvam Translate | Problem statements, English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
+| Sarvam Translate | Problem statements, lesson notes, English subtitles, and the tutor's memory across a language switch | [`translate.ts`](backend/src/sarvam/translate.ts) |
 | Sarvam Vision (Document AI) | Reads photos of handwritten code | [`vision.ts`](backend/src/sarvam/vision.ts) |
 
 ## Results
@@ -128,6 +136,16 @@ Sarvam 105B may only answer with those, so it can't do anything the screen
 doesn't offer. In a lesson, almost everything is an answer for the tutor, so only
 a clear request to the app counts as a command. The microphone is paused while
 the app talks, so it never hears itself.
+
+**How talking over the tutor works.** With it on, the microphone stays open while
+the tutor speaks, but it takes longer and surer speech to count. If nothing was
+said, the tutor carries on from the same sentence. If the words heard are the
+tutor's own ([`echo.ts`](frontend/src/voice/echo.ts)), it carries on and the
+setting turns itself off.
+
+**Where the notes come from.** They are put together from the teaching notes and
+the score, then translated by Sarvam Translate. No model writes them, so they
+can't invent an approach.
 
 **How scoring works.** Fixed rules in [`score.ts`](backend/src/sessions/score.ts)
 turn what happened (hints used, misses, code tries) into points. Only

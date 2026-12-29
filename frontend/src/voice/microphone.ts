@@ -8,12 +8,18 @@ export type ListenMode = "conversation" | "hold";
 export interface Microphone {
   mode: ListenMode;
   open(handlers: UtteranceHandlers): Promise<void>;
-  resume(): Promise<void>;
+  /** `overSpeech` when the app is talking, which takes surer speech. */
+  resume(overSpeech?: boolean): Promise<void>;
   pause(): Promise<void>;
   press(): void;
   release(): void;
   close(): Promise<void>;
 }
+
+/** How sure to be that someone is talking. */
+const ALONE = { minSpeechMs: 250, positiveSpeechThreshold: 0.3 };
+/** What is left of the app's own voice, or a cough, mustn't cut it off. */
+const OVER_SPEECH = { minSpeechMs: 500, positiveSpeechThreshold: 0.7 };
 
 interface Opened {
   vad: MicVAD;
@@ -43,9 +49,13 @@ export class BrowserMicrophone implements Microphone {
     }
   }
 
-  async resume(): Promise<void> {
+  async resume(overSpeech = false): Promise<void> {
     this.gate?.reset();
-    await (await this.opened)?.vad.start();
+    const vad = (await this.opened)?.vad;
+    // The detector counts frames, so its limits only change from a fresh start.
+    await vad?.pause();
+    vad?.setOptions(overSpeech ? OVER_SPEECH : ALONE);
+    await vad?.start();
   }
 
   async pause(): Promise<void> {
@@ -93,7 +103,7 @@ export class BrowserMicrophone implements Microphone {
         baseAssetPath: "/vad/",
         onnxWASMBasePath: "/vad/",
         startOnLoad: false,
-        minSpeechMs: 250,
+        ...ALONE,
         // How long a pause ends a turn: long enough to think mid-sentence.
         redemptionMs: 900,
         ortConfig: (ort) => {
@@ -129,7 +139,7 @@ export function lend(microphone: Microphone): Microphone {
       microphone.mode = mode;
     },
     open: (handlers) => microphone.open(handlers),
-    resume: () => microphone.resume(),
+    resume: (overSpeech) => microphone.resume(overSpeech),
     pause: () => microphone.pause(),
     press: () => microphone.press(),
     release: () => microphone.release(),

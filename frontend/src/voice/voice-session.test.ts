@@ -16,7 +16,10 @@ const tutor = (text: string): Turn => ({
   audio: ["/a"],
 });
 
-function setup({ demo }: { demo?: boolean } = {}) {
+function setup({
+  demo,
+  canInterrupt,
+}: { demo?: boolean; canInterrupt?: boolean } = {}) {
   let mic!: UtteranceHandlers;
   let captionHandlers!: CaptionHandlers;
   let saved = 0;
@@ -45,6 +48,7 @@ function setup({ demo }: { demo?: boolean } = {}) {
     }),
     stop: vi.fn(() => finishPlaying()),
     changeRate: vi.fn(),
+    finished: 0,
   };
   const api = {
     createSession: vi.fn(
@@ -94,7 +98,13 @@ function setup({ demo }: { demo?: boolean } = {}) {
         return captions;
       },
     },
-    { problemSlug: "two-sum", mode: "interview", language: "ta-IN", demo },
+    {
+      problemSlug: "two-sum",
+      mode: "interview",
+      language: "ta-IN",
+      demo,
+      canInterrupt,
+    },
   );
   const phase = (expected: string) =>
     vi.waitFor(() => expect(session.getState().phase).toBe(expected));
@@ -325,6 +335,75 @@ describe("VoiceSession", () => {
     await t.phase("speaking");
     t.player.stop();
     await t.phase("ended");
+  });
+
+  describe("talking over the tutor", () => {
+    const REPLY = "ஒரு hashmap use பண்ணி பார்க்கலாம் சரியா";
+    const speaking = async (canInterrupt = true) => {
+      t = setup({ canInterrupt });
+      t.api.createSession.mockResolvedValue({
+        sessionId: "s1",
+        tutor: { ...tutor(REPLY), audio: ["/a", "/b", "/c"], index: 0 },
+      });
+      void t.session.start();
+      await t.phase("speaking");
+    };
+
+    it("stops the tutor and takes what they said as an answer", async () => {
+      await speaking();
+      expect(t.microphone.resume).toHaveBeenCalledWith(true);
+      t.mic.onStart();
+      expect(t.player.stop).toHaveBeenCalled();
+      expect(t.session.getState().phase).toBe("hearing");
+      t.mic.onEnd();
+      t.heard.onFinal("O(n) தான்", "ta-IN");
+      await vi.waitFor(() =>
+        expect(t.api.addTurn.mock.calls[0][1].text).toBe("O(n) தான்"),
+      );
+    });
+
+    it("carries on from the same sentence when it was only a noise", async () => {
+      await speaking();
+      t.player.finished = 1;
+      t.mic.onStart();
+      t.mic.onEnd();
+      t.heard.onFinal("");
+      await t.phase("speaking");
+      expect(t.player.play).toHaveBeenLastCalledWith(["/b", "/c"]);
+      expect(t.session.getState().canInterrupt).toBe(true);
+      expect(t.api.addTurn).not.toHaveBeenCalled();
+    });
+
+    it("turns itself off when it hears the tutor's own voice", async () => {
+      await speaking();
+      t.microphone.resume.mockClear();
+      t.mic.onStart();
+      t.mic.onEnd();
+      t.heard.onFinal("hashmap use பண்ணி பார்க்கலாம்", "ta-IN");
+      await t.phase("speaking");
+      expect(t.session.getState()).toMatchObject({
+        canInterrupt: false,
+        notice: "heard_itself",
+      });
+      expect(t.microphone.resume).not.toHaveBeenCalled();
+      expect(t.api.addTurn).not.toHaveBeenCalled();
+    });
+
+    it("is off unless they turn it on, and in hold mode", async () => {
+      await speaking(false);
+      expect(t.microphone.resume).not.toHaveBeenCalled();
+      t.mic.onStart();
+      expect(t.session.getState().phase).toBe("speaking");
+    });
+
+    it("lets the tutor finish the last words of a session", async () => {
+      t = setup({ canInterrupt: true });
+      await t.begin();
+      void t.session.finish();
+      await t.phase("speaking");
+      t.mic.onStart();
+      expect(t.session.getState().phase).toBe("speaking");
+    });
   });
 
   it("speaks a traced step without hearing itself", async () => {

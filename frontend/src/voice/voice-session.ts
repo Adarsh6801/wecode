@@ -14,13 +14,14 @@ import {
   type Api,
   type Board,
   type Score,
-  type SessionOptions,
+  type SessionStart,
   type Turn,
 } from "@/lib/api";
 import type { LanguageCode } from "@/lib/languages";
 import type { Trace } from "@/trace/trace";
 import type { CaptionHandlers, Captions } from "./captions";
 import type { ListenMode, Microphone } from "./microphone";
+import { isEcho } from "./echo";
 import type { Player } from "./player";
 
 export type Phase =
@@ -41,6 +42,8 @@ export type Notice =
   | "captions_failed"
   | "tutor_failed"
   | "audio_failed"
+  /** Its own voice reached the microphone, so it stopped listening over it. */
+  | "heard_itself"
   | Limit;
 
 export interface VoiceState {
@@ -49,6 +52,10 @@ export interface VoiceState {
   muted: boolean;
   /** False when the learner has no microphone and types instead. */
   hasMic: boolean;
+  /** The learner can cut in by talking while the tutor speaks. */
+  canInterrupt: boolean;
+  /** It is listening for that right now. */
+  listeningOver: boolean;
   /** The code sheet is open. */
   codeOpen: boolean;
   /** The code being traced. */
@@ -69,6 +76,11 @@ export interface VoiceState {
   /** When the interview is over, on the `performance.now()` clock. */
   endsAt?: number;
   notice?: Notice;
+}
+
+export interface SessionOptions extends SessionStart {
+  /** Whether they can cut in by talking. */
+  canInterrupt?: boolean;
 }
 
 export interface VoiceDeps {
@@ -106,6 +118,10 @@ export class VoiceSession implements Voice {
   private left = false;
   private wrappedUp = false;
   private lastSaid: string[] = [];
+  /** The tutor's words being spoken, while the learner may cut in. */
+  private over?: { audio: string[]; text: string };
+  /** What cutting in left unsaid, until it's clear they really spoke. */
+  private unsaid?: { audio: string[]; text: string };
   private clock?: ReturnType<typeof setTimeout>;
   /** Tells sessions apart on this page. */
   readonly id = (created += 1);
@@ -119,6 +135,8 @@ export class VoiceSession implements Voice {
       mode: "conversation",
       muted: false,
       hasMic: true,
+      canInterrupt: options.canInterrupt === true,
+      listeningOver: false,
       codeOpen: false,
       helpOpen: false,
       showEnglish: true,
@@ -186,7 +204,9 @@ export class VoiceSession implements Voice {
     );
     let greeting: Turn;
     try {
-      const session = await api.createSession(this.options);
+      const { problemSlug, mode, language, demo } = this.options;
+      const start = { problemSlug, mode, language, demo };
+      const session = await api.createSession(start);
       this.sessionId = session.sessionId;
       greeting = session.tutor;
       this.startClock(session.secondsLeft);
@@ -276,6 +296,11 @@ export class VoiceSession implements Voice {
     } else await this.sheetCommand(text.trim(), this.screen);
   }
 
+  /** Counts from the next thing the tutor says. */
+  setCanInterrupt(canInterrupt: boolean): void {
+    this.update({ canInterrupt });
+  }
+
   setMode(mode: ListenMode): void {
     if (this.state.phase === "hearing") return;
     this.deps.microphone.mode = mode;
@@ -337,9 +362,18 @@ export class VoiceSession implements Voice {
   }
 
   private hear(): void {
-    if (this.state.phase !== "ready") return;
+    if (this.state.phase === "speaking" && this.over) this.cutIn(this.over);
+    else if (this.state.phase !== "ready") return;
     this.captions?.start();
     this.update({ phase: "hearing", caption: "", notice: undefined });
+  }
+
+  private cutIn({ audio, text }: { audio: string[]; text: string }): void {
+    const { player } = this.deps;
+    this.unsaid = { audio: audio.slice(player.finished), text };
+    this.over = undefined;
+    this.clip += 1; // so stopping it doesn't count as reaching the end
+    player.stop();
   }
 
   private finishHearing(): void {
@@ -352,7 +386,14 @@ export class VoiceSession implements Voice {
   private async heard(text: string, language?: string): Promise<void> {
     // The backend may end a very long utterance before the microphone does.
     void this.pauseMic();
-    if (!text) this.ready("not_heard");
+    const { unsaid } = this;
+    this.unsaid = undefined;
+    if (unsaid && (!text || isEcho(text, unsaid.text))) {
+      // Nobody cut in, so the tutor carries on from the same sentence.
+      if (text) this.update({ canInterrupt: false, notice: "heard_itself" });
+      this.update({ heardLanguage: this.spokenLanguage });
+      await this.play(unsaid.audio, text ? undefined : unsaid.text);
+    } else if (!text) this.ready("not_heard");
     else if (this.screen === "session") await this.answer({ text, language });
     else await this.sheetCommand(text, this.screen);
   }
@@ -507,19 +548,33 @@ export class VoiceSession implements Voice {
     });
   }
 
-  private speak({ audio }: Turn): Promise<void> {
-    return this.play(audio);
+  private speak({ audio, text }: Turn): Promise<void> {
+    return this.play(audio, text);
   }
 
-  /** Speaks, with the microphone paused so it doesn't hear itself. */
-  async play(audio: string[]): Promise<void> {
+  /**
+   * Speaks, with the microphone paused so it doesn't hear itself. Given the
+   * tutor's words, the learner may cut in if they turned that on.
+   */
+  async play(audio: string[], text?: string): Promise<void> {
     if (this.left) return;
     const clip = (this.clip += 1);
+    this.over = undefined;
+    this.unsaid = undefined;
     this.lastSaid = audio;
     await this.pauseMic();
     if (clip !== this.clip || this.left) return;
     this.captions?.cancel();
-    this.update({ phase: "speaking", caption: "" });
+    this.over = text && this.mayCutIn ? { audio, text } : undefined;
+    this.update({
+      phase: "speaking",
+      caption: "",
+      listeningOver: this.over !== undefined,
+    });
+    if (this.over) {
+      // Without it they can still tap to stop.
+      this.deps.microphone.resume(true).catch(() => undefined);
+    }
     let notice = this.state.notice;
     try {
       await this.deps.player.play(audio);
@@ -529,6 +584,17 @@ export class VoiceSession implements Voice {
     if (clip === this.clip) this.ready(notice);
   }
 
+  private get mayCutIn(): boolean {
+    const { canInterrupt } = this.state;
+    // The last words end the session, and a sheet is not a conversation.
+    return (
+      canInterrupt &&
+      this.handsFree &&
+      !this.wrappedUp &&
+      this.screen === "session"
+    );
+  }
+
   /** Makes way for something the learner did while it listened or spoke. */
   private interrupt(): boolean {
     if (this.state.phase === "hearing") {
@@ -536,6 +602,7 @@ export class VoiceSession implements Voice {
       this.update({ phase: "ready", caption: "" });
     } else if (this.state.phase === "speaking" && !this.wrappedUp) {
       this.clip += 1;
+      this.over = undefined;
       this.deps.player.stop();
       this.update({ phase: "ready" });
     }
@@ -544,6 +611,8 @@ export class VoiceSession implements Voice {
 
   private ready(notice?: Notice): void {
     if (this.left) return;
+    this.over = undefined;
+    this.unsaid = undefined;
     if (this.wrappedUp) {
       clearTimeout(this.clock);
       this.update({ phase: "ended", caption: "", notice, endsAt: undefined });

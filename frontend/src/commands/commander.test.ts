@@ -33,6 +33,7 @@ function setup() {
     ),
     stop: vi.fn(() => finishPlaying()),
     changeRate: vi.fn(),
+    finished: 0,
   };
   const readCommands = vi.fn(async (): Promise<{ commands: Command[] }> => ({
     commands: [],

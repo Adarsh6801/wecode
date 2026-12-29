@@ -7,6 +7,8 @@ export interface Player {
   /** Plays clips in order. Resolves when done or stopped. */
   play(paths: string[]): Promise<void>;
   stop(): void;
+  /** How many clips had finished when it last played. */
+  readonly finished: number;
   /** For everything said from now on, and remembered on this device. */
   changeRate(change: "slower" | "faster"): void;
 }
@@ -31,6 +33,7 @@ export class AudioPlayer implements Player {
   private audio?: HTMLAudioElement;
   private abort?: AbortController;
   private rate = savedRate();
+  finished = 0;
 
   /** Made when first needed, since the server renders this page too. */
   private get element(): HTMLAudioElement {
@@ -44,6 +47,7 @@ export class AudioPlayer implements Player {
 
   async play(paths: string[]): Promise<void> {
     this.stop();
+    this.finished = 0;
     const abort = new AbortController();
     this.abort = abort;
     // All requested now, so later sentences are ready when their turn comes.
@@ -53,6 +57,7 @@ export class AudioPlayer implements Player {
       for (const clip of clips) {
         await this.playClip(await clip, abort.signal);
         if (abort.signal.aborted) return;
+        this.finished += 1;
       }
     } catch (error) {
       if (!abort.signal.aborted) throw error;

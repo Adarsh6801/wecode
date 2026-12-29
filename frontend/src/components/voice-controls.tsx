@@ -10,7 +10,13 @@ const MODES: { mode: ListenMode; label: string }[] = [
   { mode: "hold", label: "Hold to talk" },
 ];
 
-function statusText({ phase, mode, muted, hasMic }: VoiceState): string {
+function statusText({
+  phase,
+  mode,
+  muted,
+  hasMic,
+  listeningOver,
+}: VoiceState): string {
   switch (phase) {
     case "connecting":
       return "Getting ready…";
@@ -19,7 +25,9 @@ function statusText({ phase, mode, muted, hasMic }: VoiceState): string {
     case "thinking":
       return "Thinking…";
     case "speaking":
-      return "Tap to stop the tutor";
+      return listeningOver
+        ? "Talk or tap to stop the tutor"
+        : "Tap to stop the tutor";
     default:
       if (!hasMic) return "Type your answer";
       if (mode === "hold") return "Hold the button and talk";

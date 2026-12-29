@@ -18,6 +18,7 @@ import {
   storeLanguage,
   useStoredLanguage,
 } from "@/lib/stored-language";
+import { storedInterrupt } from "@/lib/stored-interrupt";
 import { SocketCaptions } from "@/voice/captions";
 import { BrowserMicrophone, lend } from "@/voice/microphone";
 import { AudioPlayer } from "@/voice/player";
@@ -118,6 +119,7 @@ export function App() {
         mode,
         language: demo ? demoLanguage(language) : language,
         demo,
+        canInterrupt: storedInterrupt(),
       },
     );
     void started.start();

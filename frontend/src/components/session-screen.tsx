@@ -15,6 +15,7 @@ import { useCommands } from "@/commands/use-commands";
 import { LIMITS, type Turn, type Verdict } from "@/lib/api";
 import { languageName } from "@/lib/languages";
 import type { Problem } from "@/lib/problems";
+import { storeInterrupt } from "@/lib/stored-interrupt";
 import type { Notice, VoiceSession } from "@/voice/voice-session";
 import { ArrayBoard } from "./array-board";
 import { CodeSheet } from "./code-sheet";
@@ -37,6 +38,8 @@ const NOTICES: Record<Notice, string> = {
   captions_failed: "Something went wrong while listening. Say that again.",
   tutor_failed: "The tutor couldn’t answer. Say that again in a moment.",
   audio_failed: "Audio is unavailable. You can still read the reply.",
+  heard_itself:
+    "I heard my own voice, so talking over me is off. Use headphones to turn it on again.",
   ...LIMITS,
 };
 
@@ -188,6 +191,7 @@ export function SessionScreen({
     return (
       <>
         <SummaryScreen
+          sessionId={session.sessionId}
           problem={problem}
           kind={kind}
           score={state.score}
@@ -249,6 +253,20 @@ export function SessionScreen({
         >
           English subtitles {state.showEnglish ? "on" : "off"}
         </button>
+        {state.hasMic && !session.demo && (
+          <button
+            type="button"
+            aria-pressed={state.canInterrupt}
+            title="Works best with headphones"
+            onClick={() => {
+              session.setCanInterrupt(!state.canInterrupt);
+              storeInterrupt(!state.canInterrupt);
+            }}
+            className="rounded-full bg-panel px-2.5 py-1 text-muted aria-pressed:text-amber-soft"
+          >
+            Talk over tutor {state.canInterrupt ? "on" : "off"}
+          </button>
+        )}
       </div>
 
       {state.board ? (
@@ -282,7 +300,8 @@ export function SessionScreen({
             }
             onReplay={
               phase === "ready" || phase === "ended"
-                ? () => void voice.play(turn.audio)
+                ? () =>
+                    void (over ? voice.play(turn.audio) : session.replay(turn))
                 : undefined
             }
           />
